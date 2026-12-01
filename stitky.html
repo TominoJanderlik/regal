@@ -22,11 +22,8 @@
   .label .bc { margin-top: 1mm; display: block; }
   .label .c { font-size: 2.6mm; letter-spacing: .08em; margin-top: .4mm; }
   .label.off { opacity: .25; }
-  .setup { display: none; max-width: 900px; margin: 16px auto 0; padding: 12px 16px; border-radius: 12px; background: #FFF3CC; border: 2px solid var(--signal); font-size: 15px; line-height: 1.5; }
-  .setup.on { display: block; }
-  .help a { color: inherit; font-weight: 700; }
   @media print {
-    .bar, .help, .setup { display: none !important; }
+    .bar, .help { display: none !important; }
     body { background: #fff; }
     /* páska 62 mm: štítky idú za sebou na výšku (veľkosť papiera berie tlačiareň), medzi nimi čiara na strihanie */
     .sheet { padding: 0; gap: 0; display: block; }
@@ -48,13 +45,8 @@
     </label>
     <button type="button" id="print">Tlačiť</button>
   </div>
-  <div class="setup" id="setup">
-    <b>Prvé nastavenie tlače bez okna:</b> klikni <b>Tlačiť</b>, vyber tlačiareň <b>Brother QL-700</b>, papier <b>62 mm</b> (napr. 62mm x 100mm), okraje <b>Žiadne</b>, mierka <b>Predvolená</b> a vytlač.
-    Potom toto okno zatvor. Keď nabudúce spustíš <b>Regal-stitky.bat</b>, tlačidlo Tlačiť vytlačí štítky hneď, bez okna.
-  </div>
   <div class="help">
-    <p><b>Brother QL-700:</b> štítky vyjdu za sebou na páske, medzi nimi je čiarkovaná čiara na strihanie. Kliknutím na štítok ho z tlače vynecháš.</p>
-    <p><b>Tlač bez okna:</b> spusti <a href="Regal-stitky.bat" download>Regal-stitky.bat</a> (pri stiahnutí v Edge zvoľ <i>Ponechať</i>). Prvýkrát sa otvorí okno tlače na nastavenie, potom už tlačí hneď.</p>
+    <p><b>Ako tlačiť na Brother QL-700:</b> klikni <b>Tlačiť</b>, vyber tlačiareň <b>Brother QL-700</b>, papier <b>62 mm</b> (napr. 62mm x 100mm), okraje <b>Žiadne</b> a vytlač. Štítky vyjdu za sebou na páske, medzi nimi je čiarkovaná čiara na strihanie. Kliknutím na štítok ho z tlače vynecháš.</p>
     <p>Štítok nalep na policu. Pri príjme SPS najprv naskenuj štítok police, potom balíky, ktoré na ňu dávaš.</p>
   </div>
   <div class="sheet" id="sheet"></div>
@@ -81,7 +73,6 @@
   };
   mode.addEventListener('change', apply);
   apply();
-  if (new URLSearchParams(location.search).has('nastavenie')) document.getElementById('setup').classList.add('on');
   document.getElementById('print').addEventListener('click', () => window.print());
 </script>
 </body>
