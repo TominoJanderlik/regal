@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Regál – štítky políc</title>
-<style id="page-size">@page { size: 62mm 29mm; margin: 0; }</style>
+<style id="page-size">@page { margin: 0; }</style>
 <style>
   :root { --ink: #16203A; --paper: #E7EBF0; --signal: #FFC21A; }
   * { box-sizing: border-box; }
@@ -22,14 +22,18 @@
   .label .bc { margin-top: 1mm; display: block; }
   .label .c { font-size: 2.6mm; letter-spacing: .08em; margin-top: .4mm; }
   .label.off { opacity: .25; }
+  .setup { display: none; max-width: 900px; margin: 16px auto 0; padding: 12px 16px; border-radius: 12px; background: #FFF3CC; border: 2px solid var(--signal); font-size: 15px; line-height: 1.5; }
+  .setup.on { display: block; }
+  .help a { color: inherit; font-weight: 700; }
   @media print {
-    .bar, .help { display: none; }
+    .bar, .help, .setup { display: none !important; }
     body { background: #fff; }
+    /* páska 62 mm: štítky idú za sebou na výšku (veľkosť papiera berie tlačiareň), medzi nimi čiara na strihanie */
     .sheet { padding: 0; gap: 0; display: block; }
-    .label { border: 0; break-after: page; }
+    .label { width: 100%; height: 29mm; border: 0; border-bottom: .3mm dashed #000; break-inside: avoid; page-break-inside: avoid; }
     .label.off { display: none; }
     body.a4 .sheet { display: grid; grid-template-columns: repeat(3, 62mm); gap: 4mm; justify-content: center; padding: 8mm 0; }
-    body.a4 .label { break-after: auto; border: 1px dashed #bbb; }
+    body.a4 .label { width: 62mm; border: 1px dashed #bbb; }
   }
 </style>
 </head>
@@ -44,8 +48,13 @@
     </label>
     <button type="button" id="print">Tlačiť</button>
   </div>
+  <div class="setup" id="setup">
+    <b>Prvé nastavenie tlače bez okna:</b> klikni <b>Tlačiť</b>, vyber tlačiareň <b>Brother QL-700</b>, papier <b>62 mm</b> (napr. 62mm x 100mm), okraje <b>Žiadne</b>, mierka <b>Predvolená</b> a vytlač.
+    Potom toto okno zatvor. Keď nabudúce spustíš <b>Regal-stitky.bat</b>, tlačidlo Tlačiť vytlačí štítky hneď, bez okna.
+  </div>
   <div class="help">
-    <p><b>Ako tlačiť na Brother QL-700:</b> klikni <b>Tlačiť</b>, vyber tlačiareň <b>Brother QL-700</b>, ako veľkosť papiera <b>62 mm</b> (páska) a okraje <b>Žiadne</b>. Každý štítok vyjde zvlášť. Kliknutím na štítok ho z tlače vynecháš.</p>
+    <p><b>Brother QL-700:</b> štítky vyjdu za sebou na páske, medzi nimi je čiarkovaná čiara na strihanie. Kliknutím na štítok ho z tlače vynecháš.</p>
+    <p><b>Tlač bez okna:</b> spusti <a href="Regal-stitky.bat" download>Regal-stitky.bat</a> (pri stiahnutí v Edge zvoľ <i>Ponechať</i>). Prvýkrát sa otvorí okno tlače na nastavenie, potom už tlačí hneď.</p>
     <p>Štítok nalep na policu. Pri príjme SPS najprv naskenuj štítok police, potom balíky, ktoré na ňu dávaš.</p>
   </div>
   <div class="sheet" id="sheet"></div>
@@ -67,10 +76,12 @@
   const mode = document.getElementById('mode');
   const apply = () => {
     document.body.classList.toggle('a4', mode.value === 'a4');
-    document.getElementById('page-size').textContent = mode.value === 'a4' ? '@page { size: A4; margin: 10mm; }' : '@page { size: 62mm 29mm; margin: 0; }';
+    // pri páske veľkosť papiera neurčujeme – inak by ju Edge otočil na šírku
+    document.getElementById('page-size').textContent = mode.value === 'a4' ? '@page { size: A4; margin: 10mm; }' : '@page { margin: 0; }';
   };
   mode.addEventListener('change', apply);
   apply();
+  if (new URLSearchParams(location.search).has('nastavenie')) document.getElementById('setup').classList.add('on');
   document.getElementById('print').addEventListener('click', () => window.print());
 </script>
 </body>
