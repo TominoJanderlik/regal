@@ -9,7 +9,7 @@ import { recognize, normalize, formatNumber, getCustomFormats, saveCustomFormats
 import { locate, defaultZones, displayPoint, AREA_LABELS } from './geometry.js';
 import { getConfig, saveConfig, LOCATIONS, PACKAGE_TYPES, APP_VERSION, SHELF_GROUPS, DEFAULT_PHOTO } from './config.js';
 import { serialSupported, readScanner, clearScannerIfUnchanged, OPTICON_VID } from './opn.js';
-import { planImport, assignPoints, placeText } from './scanimport.js';
+import { planImport, placeText, gridPoint } from './scanimport.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -201,7 +201,39 @@ function renderAll() {
 
 function locText(p) {
   if (p.location === 'shelf') return `Polica ${p.sector}`;
-  return LOCATIONS[p.location]?.label || p.location;
+  const base = LOCATIONS[p.location]?.label || p.location;
+  return p.slot ? `${base} · č. ${p.slot}` : base;
+}
+
+// ---------------------------------------------------------------- stôl / pred stolom: poradové čísla
+// Balík na stole alebo pred stolom dostane číslo (spoločné 1, 2, 3…), ktoré sa napíše fixkou na balík.
+const FLOOR_GRID = { table: { cols: 6, rows: 3 }, front: { cols: 8, rows: 2 } };
+const isFloor = (loc) => loc === 'table' || loc === 'front';
+/** Bod na mape podľa čísla – balíky sa na stole zoradia podľa poradia. */
+function floorPoint(loc, slot) {
+  const q = store.getZones()?.groups?.[loc]?.quad;
+  if (!q) return [0.5, 0.5];
+  return gridPoint(q, Math.max(0, (slot || 1) - 1), FLOOR_GRID[loc]);
+}
+/** Miesto pre tlačidlá „Na stôl“ / „Pred stôl“ (bez ťukania na mapu). */
+function floorPlace(number, loc) {
+  const ex = store.getParcel(number);
+  const slot = store.slotFor(number, loc);
+  if (ex && ex.location === loc && ex.x != null) return { location: loc, sector: null, x: ex.x, y: ex.y, slot };
+  const [x, y] = floorPoint(loc, slot);
+  return { location: loc, sector: null, x, y, slot };
+}
+/** Čísla pre dávku zásielok (náhľad aj uloženie zo skenera). */
+function planSlots(items) {
+  const taken = [];
+  return items.map((it) => {
+    if (!isFloor(it.location)) return { slot: null, keep: false };
+    const ex = store.getParcel(it.number);
+    const keep = Boolean(ex && isFloor(ex.location));
+    const slot = keep ? (ex.slot ?? null) : store.nextSlot(it.number, taken);
+    if (slot) taken.push(slot);
+    return { slot, keep, ex };
+  });
 }
 
 function renderFilters() {
@@ -229,7 +261,7 @@ function renderList() {
     <li><button type="button" class="prow" data-n="${esc(p.tracking_number)}" aria-current="${state.selected === p.tracking_number}">
       <span class="bar loc-${p.location}"></span>
       <span class="num">${esc(formatNumber(p.tracking_number))}</span>
-      <span class="tag">${p.location === 'shelf' ? esc(p.sector) : ''}</span>
+      <span class="tag">${p.location === 'shelf' ? esc(p.sector) : p.slot ? `č.${p.slot}` : ''}</span>
       <span class="where">${esc(locText(p))} · ${PACKAGE_TYPES[p.package_type]?.label || 'Krabica'}${p._pending ? ' · <span class="pend">čaká na odoslanie</span>' : ''}</span>
     </button></li>`).join('');
   $$('.prow', ul).forEach((b) => b.addEventListener('click', () => {
@@ -336,8 +368,9 @@ function renderResult() {
     unverified: 'Neoverené – prihlás sa pre synchronizáciu',
   }[v.state] || '';
   const carrier = recognize(p.tracking_number, { strict: true }).carrier;
-  const big = p.location === 'shelf' ? p.sector : p.location === 'allegro' ? 'Allegro' : p.location === 'table' ? 'Stôl' : 'Pred stolom';
-  const where = p.location === 'shelf' ? 'Polica, sektor' : p.location === 'allegro' ? 'Fialová polica' : p.location === 'table' ? 'Pracovný stôl' : 'Na zemi';
+  const big = p.location === 'shelf' ? p.sector : p.location === 'allegro' ? 'Allegro' : p.slot ? String(p.slot) : p.location === 'table' ? 'Stôl' : 'Pred stolom';
+  const where = p.location === 'shelf' ? 'Polica, sektor' : p.location === 'allegro' ? 'Fialová polica'
+    : p.slot ? `${p.location === 'table' ? 'Stôl' : 'Pred stolom'} · číslo na balíku` : p.location === 'table' ? 'Pracovný stôl' : 'Na zemi';
   const movable = p.location === 'table' || p.location === 'front';
   box.innerHTML = `
     <button type="button" class="icon-btn result-close" data-res-close aria-label="Zavrieť">✕</button>
@@ -553,7 +586,9 @@ async function startScanSeries() {
 async function scanNextInSeries() {
   if (!state.series) return;
   const c = state.series.count;
-  const n = await scanner.scan(c ? `Ďalšia zásielka · uložené ${c}` : 'Naskenuj zásielku', { ignore: state.series.saved || [] });
+  const slotMsg = state.series.slotMsg;
+  state.series.slotMsg = null;
+  const n = await scanner.scan(slotMsg ? `✓ ${slotMsg} · ďalšia zásielka` : c ? `Ďalšia zásielka · uložené ${c}` : 'Naskenuj zásielku', { ignore: state.series.saved || [] });
   if (n === MANUAL) { state.series = null; openAdd(); return; }
   if (!n) {
     if (c) toast(`Hotovo – pridané zásielky: ${c}`);
@@ -610,6 +645,10 @@ async function quickSave(loc) {
   if (state.series) { state.series.count++; (state.series.saved ||= []).push(saved.tracking_number); }
   state.selected = saved.tracking_number;
   renderAll();
+  if (saved.slot && !(before && isFloor(before.location))) {
+    if (state.series) state.series.slotMsg = `Napíš na balík č. ${saved.slot}`;
+    toast(`Napíš na balík: ${saved.slot}`, 'slot');
+  }
   toast(`Uložené: ${formatNumber(saved.tracking_number)} · ${locText(saved)}`, '', {
     label: 'Späť',
     fn: async () => {
@@ -651,6 +690,9 @@ function bindQuickBar() {
     if (series) { state.series = series; setTimeout(scanNextInSeries, 200); }
   });
   $('[data-qb-allegro]', bar).addEventListener('click', () => quickSave({ location: 'allegro', sector: null, x: null, y: null }));
+  $$('[data-qb-floor]', bar).forEach((b) => b.addEventListener('click', () => {
+    if (state.quick) quickSave(floorPlace(state.quick.number, b.dataset.qbFloor));
+  }));
   $('[data-qb-last]', bar).addEventListener('click', () => {
     const l = lastPlace();
     if (!l) return;
@@ -1195,7 +1237,9 @@ function siRenderPlan() {
     if (!groups.has(k)) groups.set(k, { title: placeText(it), list: [] });
     groups.get(k).list.push({ it, i });
   });
-  const statusText = (it) => it.status === 'new' ? 'nová' : it.status === 'move' ? `presun z: ${it.from}` : 'už tam je';
+  const slots = planSlots(p.items);
+  const statusText = (it, i) => (it.status === 'new' ? 'nová' : it.status === 'move' ? `presun z: ${it.from}` : 'už tam je')
+    + (slots[i].slot ? ` · ${slots[i].keep ? '' : 'napíš '}č. ${slots[i].slot}` : '');
   const typeSel = (it, i) => `<select data-si-type="${i}" aria-label="Obal"><option value="box"${it.package_type !== 'bag' ? ' selected' : ''}>Krabica</option><option value="bag"${it.package_type === 'bag' ? ' selected' : ''}>Sáčok</option></select>`;
   const placeOptions = [['', 'Neukladať'], ...SHELF_ORDER.map((s) => [`shelf:${s}`, `Polica ${s}`]), ['table:', 'Pracovný stôl'], ['front:', 'Pred stolom'], ['allegro:', 'Allegro polica']];
   const toSave = p.items.length;
@@ -1210,7 +1254,7 @@ function siRenderPlan() {
         <ul class="si-list">${g.list.map(({ it, i }) => `
           <li class="${it.status}">
             <label class="si-check"><input type="checkbox" data-si-on="${i}" checked> <span class="mono">${esc(formatNumber(it.number))}</span></label>
-            <span class="si-st">${esc(statusText(it))}${it.scans > 1 ? ` · naskenovaná ${it.scans}×${it.changedPlace ? ', platí posledné miesto' : ''}` : ''}</span>
+            <span class="si-st">${esc(statusText(it, i))}${it.scans > 1 ? ` · naskenovaná ${it.scans}×${it.changedPlace ? ', platí posledné miesto' : ''}` : ''}</span>
             ${typeSel(it, i)}
           </li>`).join('')}</ul>
       </section>`).join('')}
@@ -1253,7 +1297,6 @@ async function siSave() {
   const p = SI.plan;
   const saveBtn = $('[data-si-save]', body);
   saveBtn.disabled = true;
-  const zones = store.getZones();
   // vybrané zásielky + zásielky bez miesta, ak im používateľ miesto zvolil
   const chosen = p.items
     .map((it, i) => ({ ...it, on: $(`[data-si-on="${i}"]`, body)?.checked, package_type: $(`[data-si-type="${i}"]`, body)?.value || it.package_type }))
@@ -1266,21 +1309,24 @@ async function siSave() {
       chosen.push({ number: u.number, location, sector: sector || null, package_type: ex?.package_type || 'box', note: ex?.note || '' });
     }
   }
-  const existing = { table: 0, front: 0 };
-  for (const x of store.allParcels()) if (x.location in existing) existing[x.location]++;
-  const placed = assignPoints(chosen, zones, existing);
+  const slots = planSlots(chosen);
+  const toWrite = [];   // čísla, ktoré treba napísať na balíky
   let saved = 0;
   try {
-    for (const it of placed) {
+    for (const [i, it] of chosen.entries()) {
       const ex = store.getParcel(it.number);
-      // zásielka už leží na stole/pred stolom a ostáva tam → bod nemeníme
-      const keepPoint = ex && ex.location === it.location && (it.location === 'table' || it.location === 'front');
+      const { slot, keep } = slots[i];
+      let x = null, y = null;
+      if (isFloor(it.location)) {
+        // zásielka už leží na tom istom mieste → bod nemeníme; inak podľa čísla
+        [x, y] = keep && ex.location === it.location && ex.x != null ? [ex.x, ex.y] : floorPoint(it.location, slot);
+        if (slot && !keep) toWrite.push({ slot, number: it.number });
+      }
       await store.saveParcel({
         tracking_number: it.number,
         location: it.location,
         sector: it.location === 'shelf' ? it.sector : null,
-        x: keepPoint ? ex.x : it.x,
-        y: keepPoint ? ex.y : it.y,
+        x, y, slot,
         package_type: it.package_type || 'box',
         note: ex?.note || it.note || '',
       });
@@ -1300,8 +1346,9 @@ async function siSave() {
   if (p.packetaCount) reasons.push('sú v ňom Packeta zásielky – spracuj ich v Packete');
   else if (p.ignored.length) reasons.push('sú v ňom kódy, ktoré Regál nepozná');
   if (!allSaved) reasons.push('niektoré zásielky si neuložil');
+  const writeHtml = toWrite.length ? `<div class="si-write"><b>Napíš fixkou na balíky:</b><ul>${toWrite.map((w) => `<li><span class="si-slot">${w.slot}</span><span class="mono">${esc(formatNumber(w.number))}</span></li>`).join('')}</ul></div>` : '';
   const finish = (html) => {
-    body.innerHTML = `${html}<div class="actions"><button type="button" class="btn primary" data-close-si>Hotovo</button></div>`;
+    body.innerHTML = `${html}${writeHtml}<div class="actions"><button type="button" class="btn primary" data-close-si>Hotovo</button></div>`;
     $('[data-close-si]', body).addEventListener('click', () => $('#scanimport-dialog').close());
   };
   if (reasons.length) {

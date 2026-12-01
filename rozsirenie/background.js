@@ -9,7 +9,7 @@ const DEFAULTS = {
   appUrl: 'https://tominojanderlik.github.io/regal/',
 };
 const TIMEOUT_MS = 12000;
-const COLS = 'tracking_number,location,x,y,sector,package_type,is_allegro,note,created_at,client_updated_at';
+const COLS = 'tracking_number,location,x,y,sector,package_type,is_allegro,note,created_at,client_updated_at,slot';
 
 async function config() {
   const { config: c } = await chrome.storage.local.get('config');
@@ -188,7 +188,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const p = msg.parcel;
           const res = await api('/rest/v1/rpc/regal_upsert_parcel', { method: 'POST', body: { p: {
             tracking_number: p.tracking_number, location: p.location, x: p.x, y: p.y, sector: p.sector,
-            package_type: p.package_type, is_allegro: p.is_allegro, note: p.note, client_updated_at: new Date().toISOString() } } });
+            package_type: p.package_type, is_allegro: p.is_allegro, note: p.note, slot: p.slot ?? null, client_updated_at: new Date().toISOString() } } });
           return reply({ ok: res?.status === 'ok', error: res?.status !== 'ok' ? 'Zásielku sa nepodarilo vrátiť.' : undefined });
         }
         case 'queueNext': return reply({ ok: true, item: await queueNext() });

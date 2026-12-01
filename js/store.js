@@ -8,7 +8,7 @@ import { getUser, getSession } from './auth.js';
 import { getConfig, SYNC_INTERVAL_MS, FULL_RECONCILE_MS } from './config.js';
 import { defaultZones } from './geometry.js';
 
-const COLS = 'id,tracking_number,location,x,y,sector,package_type,is_allegro,note,workspace_id,client_updated_at,server_updated_at,created_at';
+const COLS = 'id,tracking_number,location,x,y,sector,package_type,is_allegro,note,workspace_id,client_updated_at,server_updated_at,created_at,slot';
 const WS_COLS = 'id,name,photo_path,photo_hash,photo_width,photo_height,zones,client_updated_at,server_updated_at';
 const OVERLAP_MS = 60_000;
 const RELEASED_KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -125,13 +125,33 @@ function cleanRow(p) {
     is_allegro: p.location === 'allegro',
     note: (p.note || '').trim().slice(0, 500) || null,
     workspace_id: workspace?.id || null,
+    slot: isFloor(p.location) && Number.isInteger(p.slot) && p.slot > 0 ? p.slot : null,
   };
+}
+
+// ------------------------------------------------------------------ poradové čísla na stole / pred stolom
+const isFloor = (loc) => loc === 'table' || loc === 'front';
+/** Najnižšie voľné číslo (spoločné pre stôl aj pred stolom). taken = čísla rezervované navyše (napr. v dávke). */
+export function nextSlot(exceptNumber = null, taken = []) {
+  const used = new Set(taken);
+  for (const p of parcels.values()) if (p.slot && p.tracking_number !== exceptNumber) used.add(p.slot);
+  let n = 1;
+  while (used.has(n)) n++;
+  return n;
+}
+/** Číslo pre zásielku, ktorá sa ukladá na miesto loc: na stole/pred stolom ostáva, nová dostane ďalšie voľné. */
+export function slotFor(number, loc, taken = []) {
+  if (!isFloor(loc)) return null;
+  const ex = parcels.get(number);
+  if (ex && isFloor(ex.location)) return ex.slot ?? null;    // už leží na stole / pred stolom → číslo sa nemení
+  return nextSlot(number, taken);
 }
 
 /** Uloží (pridá/upraví) zásielku lokálne a zaradí ju na odoslanie. */
 export async function saveParcel(input) {
   const existing = parcels.get(input.tracking_number);
-  const row = cleanRow({ ...existing, ...input });
+  const slot = 'slot' in input ? input.slot : slotFor(input.tracking_number, input.location ?? existing?.location);
+  const row = cleanRow({ ...existing, ...input, slot });
   if (existing?.id) row.id = existing.id;
   let ts = serverNow();
   if (existing && t(existing.client_updated_at) >= ts.getTime()) ts = new Date(t(existing.client_updated_at) + 1);
@@ -338,6 +358,10 @@ async function sendUpsert(op) {
     // „stale“ s rovnakým časom = naša zmena už prešla (napr. odpoveď sa stratila) – nie je to konflikt
     if (res.status === 'stale' && t(res.row?.client_updated_at) !== t(op.payload.client_updated_at)) {
       emit('notice', { kind: 'info', text: `Zásielku ${op.number} medzitým zmenilo iné zariadenie – platí novšia verzia.` });
+    }
+    // server mohol číslo zmeniť (rovnaké číslo naraz z dvoch zariadení)
+    if (res.status === 'ok' && op.payload.slot && res.row?.slot && res.row.slot !== op.payload.slot) {
+      emit('notice', { kind: 'warn', text: `Zásielka ${op.number} má číslo ${res.row.slot}, nie ${op.payload.slot} – oprav ho na balíku.` });
     }
     return applyServerRow(res.row);
   }
