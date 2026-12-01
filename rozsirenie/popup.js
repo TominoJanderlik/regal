@@ -74,4 +74,21 @@ $('#disable').addEventListener('click', async () => {
   refresh();
 });
 
-refresh();
+// posledné PIN-y z výdaja (ukladá ich okienko na Balíkove)
+const ST = { shown: 'nedokončený', delivered: 'vydaná ✓', dismissed: 'nevydaná' };
+const fmtNum = (n) => (/^SK\d[0-9A-Z]{15}$/.test(n) ? `${n.slice(0, 6)} ${n.slice(6, 12)} ${n.slice(12)}` : n);
+const escH = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function renderPins() {
+  const { pins = [] } = await chrome.storage.local.get('pins');
+  const list = pins.filter((x) => x?.pin && Date.now() - x.at < 7 * 864e5);
+  const box = $('#pins');
+  if (!list.length) { box.innerHTML = '<p>Zatiaľ žiadne.</p>'; return; }
+  const onBalikovo = /^https:\/\/ps\.sps-sro\.sk\//.test(tab?.url || '');
+  box.innerHTML = list.map((x, i) => `<div class="prow"><div class="pinfo"><b>${x.number ? escH(fmtNum(x.number)) : 'číslo sa nezobrazilo'}</b>${escH(new Date(x.at).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))} · ${ST[x.status] || ''}</div>
+    <span class="pin">${escH(x.pin)}</span>${onBalikovo ? `<button data-use="${i}">Použiť</button>` : ''}</div>`).join('');
+  box.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => {
+    chrome.tabs.sendMessage(tab.id, { type: 'usePin', pin: list[Number(b.dataset.use)].pin }, () => { void chrome.runtime.lastError; window.close(); });
+  }));
+}
+
+refresh().then(renderPins);

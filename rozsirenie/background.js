@@ -76,7 +76,7 @@ async function token() {
   return s.access_token;
 }
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, prefer } = {}) {
   const c = await config();
   for (let attempt = 0, retried401 = false; attempt < 3; attempt++) {
     const tok = await token();
@@ -86,7 +86,7 @@ async function api(path, { method = 'GET', body } = {}) {
     try {
       res = await fetch(`${c.supabaseUrl}${path}`, {
         method, signal: ctrl.signal,
-        headers: { apikey: c.supabaseKey, Authorization: `Bearer ${tok}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { apikey: c.supabaseKey, Authorization: `Bearer ${tok}`, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(prefer ? { Prefer: prefer } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch (e) {
@@ -98,7 +98,7 @@ async function api(path, { method = 'GET', body } = {}) {
     if (res.status === 401 && !retried401) { retried401 = true; attempt--; await refresh(tok); continue; }
     if (res.status >= 500 && attempt < 2) { await new Promise((r) => setTimeout(r, 600 * (attempt + 1))); continue; }
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.message || `Chyba servera ${res.status}`);
+    if (!res.ok) throw new Error(res.status === 404 && /regal_submit_queue/.test(path) ? 'Podanie ešte nie je v databáze nastavené.' : data?.message || `Chyba servera ${res.status}`);
     return data;
   }
   throw new Error('Server je nedostupný.');
@@ -124,6 +124,27 @@ async function lookup(number) {
 async function release(number) {
   const res = await api('/rest/v1/rpc/regal_release_parcel', { method: 'POST', body: { p_tracking_number: number, p_released_at: new Date().toISOString() } });
   return res;
+}
+
+// ------------------------------------------------------------------ podanie: fronta čísel naskenovaných mobilom
+const QUEUE = '/rest/v1/regal_submit_queue';
+let lastCleanup = 0;
+async function queueNext() {
+  const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();   // staršie skeny sa už nevpisujú
+  const rows = await api(`${QUEUE}?select=id,tracking_number,created_at&consumed_at=is.null&created_at=gte.${encodeURIComponent(since)}&order=created_at.asc&limit=1`);
+  if (Date.now() - lastCleanup > 3600 * 1000) {
+    lastCleanup = Date.now();
+    const old = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
+    api(`${QUEUE}?created_at=lt.${encodeURIComponent(old)}`, { method: 'DELETE' }).catch(() => {});
+  }
+  return rows?.[0] || null;
+}
+async function queueTake(id) {
+  const rows = await api(`${QUEUE}?id=eq.${encodeURIComponent(id)}&consumed_at=is.null`, { method: 'PATCH', body: { consumed_at: new Date().toISOString() }, prefer: 'return=representation' });
+  return Array.isArray(rows) && rows.length === 1;
+}
+async function queueReturn(id) {
+  await api(`${QUEUE}?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: { consumed_at: null }, prefer: 'return=minimal' });
 }
 
 // ------------------------------------------------------------------ zapnutie na stránke
@@ -170,6 +191,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             package_type: p.package_type, is_allegro: p.is_allegro, note: p.note, client_updated_at: new Date().toISOString() } } });
           return reply({ ok: res?.status === 'ok', error: res?.status !== 'ok' ? 'Zásielku sa nepodarilo vrátiť.' : undefined });
         }
+        case 'queueNext': return reply({ ok: true, item: await queueNext() });
+        case 'queueTake': return reply({ ok: true, taken: await queueTake(msg.id) });
+        case 'queueReturn': await queueReturn(msg.id); return reply({ ok: true });
         case 'login': {
           const d = await authFetch('token?grant_type=password', { email: msg.email, password: msg.password });
           await setSession(toSession(d));

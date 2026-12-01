@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import * as auth from './auth.js';
+import { request as apiRequest } from './api.js';
 import { MapView } from './map.js';
 import { Scanner, cameraPermissionState, MANUAL } from './scanner.js';
 import { VideoWorkshop } from './video.js';
@@ -144,6 +145,7 @@ function bindStatic() {
     if (a === 'search') { $('#q').focus({ preventScroll: false }); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     if (a === 'list') $('.side').scrollIntoView({ behavior: 'smooth' });
     if (a === 'scan-add') startScanSeries();
+    if (a === 'submit') startSubmitScan();
   }));
 
   // zatváranie dialógov
@@ -850,6 +852,11 @@ async function openSettings() {
       </div>
     </section>
     <section class="set-sec">
+      <h3>Podanie na Balíkovo</h3>
+      <p>Zákazník prinesie balík na odoslanie: naskenuj ho mobilom a rozšírenie Regál na počítači vpíše číslo na Balíkove do „Príjem od zákazníka“.</p>
+      <div class="set-row"><button type="button" class="btn" data-s="submit-scan">Skenovať podanie</button></div>
+    </section>
+    <section class="set-sec">
       <h3>Skener (príjem SPS)</h3>
       <p>Na policiach naskenuj štítok police a potom balíky. Pri počítači pripoj skener cez USB a načítaj ich do Regálu.</p>
       <div class="set-row">
@@ -905,6 +912,7 @@ async function openSettings() {
     if (a === 'video') { d.close(); workshop.open(); }
     if (a === 'import') $('[data-import-file]').click();
     if (a === 'scanner-import') { d.close(); openScanImport(); }
+    if (a === 'submit-scan') { d.close(); startSubmitScan(); }
     if (a === 'export') exportBackup();
     if (a === 'fmt-add') {
       const name = $('[data-fmt-name]', box).value.trim(), pattern = $('[data-fmt-pattern]', box).value.trim();
@@ -1064,6 +1072,51 @@ function endCalibration() {
   map.setMode('view');
   $('#calib-bar').hidden = true;
   renderAll();
+}
+
+// ======================================================================= podanie na Balíkovo (mobil → počítač)
+// Zákazník prinesie balík na odoslanie: číslo naskenuješ mobilom a rozšírenie Regál ho na počítači
+// vpíše na Balíkove do „Príjem od zákazníka“.
+let submitSeries = null;
+
+async function startSubmitScan() {
+  submitSeries = { sent: [], last: null };
+  submitNext();
+}
+
+async function submitNext() {
+  if (!submitSeries) return;
+  const { sent, last, err } = submitSeries;
+  const title = err || (last ? `✓ ${formatNumber(last)} je v počítači · ďalšia zásielka` : 'Podanie na Balíkovo · naskenuj zásielku zákazníka');
+  submitSeries.err = null;
+  const n = await scanner.scan(title, { ignore: sent });
+  if (n === MANUAL) {
+    const raw = window.prompt('Číslo zásielky na podanie:');
+    if (raw) {
+      const rec = recognize(raw, { strict: false });
+      if (rec.ok) await sendSubmit(rec.number);
+      else toast(rec.reason, 'error');
+    }
+    return submitNext();
+  }
+  if (!n) {
+    if (sent.length) toast(`Podanie: do počítača odoslané ${sent.length} ${sent.length === 1 ? 'číslo' : sent.length < 5 ? 'čísla' : 'čísel'}`);
+    submitSeries = null;
+    return;
+  }
+  await sendSubmit(n);
+  submitNext();
+}
+
+async function sendSubmit(number) {
+  try {
+    await apiRequest('/rest/v1/regal_submit_queue', { method: 'POST', body: { tracking_number: number }, headers: { Prefer: 'return=minimal' }, responseType: 'none' });
+    if (submitSeries) { submitSeries.sent.push(number); submitSeries.last = number; }
+    navigator.vibrate?.([40, 60, 40]);
+  } catch (e) {
+    if (submitSeries) { submitSeries.last = null; submitSeries.err = `⚠ ${formatNumber(number)} neodoslané – skús znova`; }
+    toast(`Číslo ${formatNumber(number)} sa nepodarilo poslať do počítača: ${e.message}`, 'error');
+  }
 }
 
 // ======================================================================= načítanie zo skenera (USB, Opticon)

@@ -1,10 +1,20 @@
 REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
 =================================================================
 
-Čo robí
-  Na stránke Balíkova (Výdaj zákazníkovi) po zadaní PIN ukáže vpravo dole okienko:
-  kde je zásielka uložená (sektor / stôl / pred stolom / Allegro), malú mapu,
-  obal a poznámku. Tlačidlom „Vydaná – odstrániť“ ju jedným klikom odstráni z Regálu.
+Čo robí (verzia 1.4.0)
+  • Výdaj zákazníkovi: po zadaní PIN ukáže vpravo dole, kde je zásielka uložená
+    (sektor / stôl / pred stolom / Allegro), malú mapu, obal a poznámku.
+  • Hotovosť: pri dobierke ukáže „Vybrať hotovosť“ a po ťuknutí na sumu, ktorú dal
+    zákazník (70 / 80 / 100 / 200 € alebo iná), vypočíta, koľko vydať.
+  • Po „Potvrdenie doručenia“: keď Balíkovo vydanie potvrdí, zásielku sám odstráni
+    z Regálu (tlačidlo Späť ju vráti). Pri chybe Balíkova nič neodstráni.
+  • Pamäť PIN-ov: každý zadaný PIN si zapamätá na 7 dní (iba v tomto počítači).
+    Keď sa preklikneš alebo stránka spadne, ukáže „Nedokončený výdaj“ – Pokračovať
+    vpíše PIN znova, Nevydané upozornenie skryje. Všetky PIN-y sú aj pod
+    „Posledné PIN-y“ v okienku a v ikone Regál.
+  • Príjem od zákazníka (podanie): číslo zásielky naskenuj mobilom v Regáli
+    (dole „Podanie“) a rozšírenie ho samo vpíše do „Číslo zásielky“. Ak zaškrtneš
+    „Po vpísaní hneď kliknúť…“, aj sám klikne „Príjem od zákazníka“.
 
 Inštalácia (raz, cca 2 minúty)
   1. Rozbaľ tento ZIP (pravé tlačidlo → Extrahovať všetko). Priečinok niekam ulož
@@ -22,7 +32,8 @@ Nastavenie (raz)
 Používanie
   Zadaj PIN v Balíkove → klikni „Zobraziť informácie o zásielke“ → vpravo dole sa ukáže miesto.
   Kliknutím na tmavý pruh okienko zbalíš/rozbalíš, krížikom ho skryješ.
-  Po „Potvrdenie doručenia“ okienko pripomenie odstránenie z Regálu (s možnosťou Späť).
+  Po „Potvrdenie doručenia“ sa zásielka z Regálu odstráni sama (s možnosťou Späť).
+  Ak si Balíkovo nie je isté, okienko ponúkne „Vydaná? Odstrániť z Regálu“.
 
 Aktualizácia na novú verziu
   1. Súbory z nového ZIP-u skopíruj do toho istého priečinka regal-rozsirenie (prepíš staré).

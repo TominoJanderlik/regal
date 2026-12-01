@@ -122,6 +122,187 @@
     return unique.length === 1 ? unique[0] : null;
   }
 
+
+  // ---------------------------------------------------------------- pomocné funkcie pre prvky stránky Balíkova
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const isTextInput = (i) => i.tagName === 'TEXTAREA' || (i.tagName === 'INPUT' && !/^(hidden|checkbox|radio|submit|button|password|file|image|reset)$/i.test(i.type));
+  const btnText = (b) => (text(b) || b.value || '').replace(/\s+/g, ' ');
+  const onSubmitPage = () => /submit-shipment/i.test(location.pathname) || document.documentElement.dataset.regalPodanie === '1';
+
+  /** Tlačidlá stránky podľa textu (bez ľavého menu a bez nášho okienka). */
+  function findButtons(re) {
+    return [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')]
+      .filter((b) => !b.closest('#regal-panel-host, nav, aside, [role="navigation"]') && re.test(btnText(b)) && visible(b));
+  }
+  /** Posledné textové políčko pred tlačidlom v tom istom bloku (napr. PIN pred „Zobraziť informácie…“). */
+  function inputBefore(btn) {
+    for (let a = btn.parentElement, k = 0; a && k < 6; a = a.parentElement, k++) {
+      const ins = [...a.querySelectorAll('input, textarea')].filter((i) => isTextInput(i) && (btn.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_PRECEDING));
+      if (ins.length) return ins[ins.length - 1];
+    }
+    return null;
+  }
+  /** Vpíše hodnotu tak, aby ju zaregistrovala aj aplikácia stránky (React / Angular / Vue). */
+  function setValue(inp, v) {
+    const proto = inp instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(inp, v);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const SHOW_RE = /zobrazi[tť]\s+inform[aá]cie/i;
+  const CONFIRM_RE = /potvrdenie\s+doru[cč]enia/i;
+  function pinInput() {
+    const b = findButtons(SHOW_RE)[0];
+    const i = b && inputBefore(b);
+    if (i) return i;
+    return [...document.querySelectorAll('input')].find((x) => isTextInput(x) && visible(x)
+      && /\bpin\b/i.test([x.name, x.id, x.placeholder, x.getAttribute('aria-label'), ...[...(x.labels || [])].map(text)].join(' '))
+      && !/telef|e-?mail/i.test([x.name, x.id, x.placeholder, ...[...(x.labels || [])].map(text)].join(' '))) || null;
+  }
+
+  // ---------------------------------------------------------------- hotovosť (dobierka)
+  const AMOUNT_RE = /(\d{1,3}(?:[  .]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|eur\b)/i;
+  function parseAmount(s) {
+    const m = String(s || '').match(AMOUNT_RE);
+    if (!m) return null;
+    let v = m[1].replace(/[  ]/g, '');
+    v = v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v;
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  }
+  /** Suma „Vybrať hotovosť od zákazníka“ (inak „Hodnota dobierky“) zo stránky výdaja. */
+  function findCash() {
+    const lines = (document.body.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const grab = (re) => {
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(re);
+        if (!m) continue;
+        const same = parseAmount(m[1]);
+        if (same != null) return same;
+        for (const nx of lines.slice(i + 1, i + 3)) {
+          const v = parseAmount(nx);
+          if (v != null) return v;
+          if (/[a-zá-ž]{4,}/i.test(nx)) break;
+        }
+      }
+      return null;
+    };
+    const c = grab(/^vybra[tť]\s+hotovos[tť](?:\s+od\s+z[aá]kazn[ií]ka)?\s*:?\s*(.*)$/i);
+    return c != null ? c : grab(/^hodnota\s+dobierky\s*:?\s*(.*)$/i);
+  }
+  /** Bežné sumy, ktoré zákazník podá (najbližšie vyššie bankovky / okrúhle sumy). */
+  function paidOptions(a) {
+    const c = [5, 10, 20, 50, 100].map((s) => Math.ceil(a / s - 1e-9) * s).concat([10, 20, 50, 100, 200, 500]);
+    return [...new Set(c.filter((v) => v >= a && v > 0))].sort((x, y) => x - y).slice(0, 4);
+  }
+  const money = (v) => `${(Number.isInteger(v) ? String(v) : v.toFixed(2)).replace('.', ',')} €`;
+  const money2 = (v) => `${v.toFixed(2).replace('.', ',')} €`;
+  let cash = null, paid = null, cashFor = null;
+  function changeText() {
+    if (paid == null) return '<span class="muted">Ťukni, koľko ti zákazník dal.</span>';
+    const d = Math.round((paid - cash) * 100) / 100;
+    return d >= 0 ? `Vydať: <b>${money2(d)}</b>` : `<span class="err">Chýba ešte: <b>${money2(-d)}</b></span>`;
+  }
+  function cashHtml() {
+    if (!cash) return '';
+    const opts = paidOptions(cash);
+    return `<div class="cash" data-cash>
+      <div class="cash-top"><span>Vybrať hotovosť</span><b>${money2(cash)}</b></div>
+      <div class="cash-row"><span class="cash-l">Dal:</span>${opts.map((v) => `<span class="chip${paid === v ? ' on' : ''}" data-paid="${v}">${money(v)}</span>`).join('')}
+        <input class="cash-in" data-paid-in inputmode="decimal" placeholder="iná" value="${paid != null && !opts.includes(paid) ? String(paid).replace('.', ',') : ''}"></div>
+      <div class="cash-out" data-change>${changeText()}</div>
+    </div>`;
+  }
+  function bindCash() {
+    const box = body.querySelector('[data-cash]');
+    if (!box) return;
+    const out = box.querySelector('[data-change]');
+    const inp = box.querySelector('[data-paid-in]');
+    box.querySelectorAll('[data-paid]').forEach((el) => el.addEventListener('click', () => {
+      paid = Number(el.dataset.paid);
+      box.querySelectorAll('[data-paid]').forEach((x) => x.classList.toggle('on', x === el));
+      inp.value = ''; out.innerHTML = changeText();
+    }));
+    inp.addEventListener('input', () => {
+      const v = parseFloat(inp.value.replace(/\s/g, '').replace(',', '.'));
+      paid = Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
+      box.querySelectorAll('[data-paid]').forEach((x) => x.classList.remove('on'));
+      out.innerHTML = changeText();
+    });
+    inp.addEventListener('keydown', (e) => e.stopPropagation(), true);
+  }
+  function updateCash() {
+    const c = current ? findCash() : null;
+    const v = c && c > 0 ? c : null;
+    if (cashFor !== current) { cashFor = current; paid = null; }
+    if (v === cash) return;
+    cash = v;
+    if (host.isConnected && current) render();
+  }
+
+  // ---------------------------------------------------------------- pamäť PIN-ov (iba v tomto počítači, 7 dní)
+  const PIN_DAYS = 7, PIN_MAX_AGE = PIN_DAYS * 864e5;
+  let pinList = [];
+  let pinCtx = null;          // posledný zadaný PIN – čaká, kým sa ukáže číslo zásielky
+  let view = null;            // 'history' = zoznam PIN-ov v okienku
+  let pendShown = null;       // nedokončený výdaj, pre ktorý sme už okienko rozbalili
+  const freshPins = (l) => (Array.isArray(l) ? l : []).filter((x) => x && x.pin && Date.now() - x.at < PIN_MAX_AGE);
+  async function loadPins() { try { pinList = freshPins((await chrome.storage.local.get('pins')).pins); } catch { /* rozšírenie aktualizované */ } return pinList; }
+  async function savePins(l) { pinList = freshPins(l).slice(0, 300); try { await chrome.storage.local.set({ pins: pinList }); } catch { /* nevadí */ } }
+  async function rememberPin(raw) {
+    const pin = String(raw || '').trim();
+    if (!/^[A-Za-z0-9]{3,20}$/.test(pin)) return;
+    pinCtx = { pin, at: Date.now(), number: null };
+    const l = await loadPins();
+    const old = l.find((x) => x.pin === pin);
+    const rec = { pin, at: Date.now(), number: old?.number || null, status: old?.status === 'delivered' ? 'delivered' : 'shown' };
+    await savePins([rec, ...l.filter((x) => x !== old)]);
+  }
+  async function attachNumber(number) {
+    if (!pinCtx || pinCtx.number === number || Date.now() - pinCtx.at > 120000) return;
+    pinCtx.number = number;
+    const l = await loadPins();
+    const r = l.find((x) => x.pin === pinCtx.pin);
+    if (r && r.number !== number) { r.number = number; await savePins(l); }
+  }
+  async function markPin(number, status) {
+    const l = await loadPins();
+    let changed = false;
+    for (const x of l) if (x.number === number && x.status !== status) { x.status = status; changed = true; }
+    if (changed) await savePins(l);
+  }
+  const pendingPin = () => pinList.find((x) => x.status === 'shown' && x.number && Date.now() - x.at < 12 * 3600e3) || null;
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'práve teraz' : m < 60 ? `pred ${m} min` : m < 1440 ? `pred ${Math.floor(m / 60)} h` : new Date(t).toLocaleDateString('sk-SK'); };
+  const when = (t) => new Date(t).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const ST = { shown: 'nedokončený', delivered: 'vydaná ✓', dismissed: 'nevydaná' };
+  try {
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== 'local' || !ch.pins) return;
+      pinList = freshPins(ch.pins.newValue);
+      if (!current && host.isConnected) render();
+    });
+  } catch { /* nevadí */ }
+
+  /** „Pokračovať“ / „Použiť“: vpíše PIN a zobrazí zásielku (inde na Balíkove najprv otvorí výdaj). */
+  function resumePin(pin) {
+    view = null;
+    const inp = pinInput(), btn = findButtons(SHOW_RE)[0];
+    if (inp && btn) { inp.focus(); setValue(inp, pin); hiddenFor = null; btn.click(); return; }
+    if (!isTop) return;
+    sessionStorage.setItem('regal-resume-pin', JSON.stringify({ pin, at: Date.now() }));
+    location.href = `${location.origin}/shipment-delivery`;
+  }
+  function tryResume() {
+    let r = null;
+    try { r = JSON.parse(sessionStorage.getItem('regal-resume-pin') || 'null'); } catch { /* nevadí */ }
+    if (!r || Date.now() - r.at > 60000) { sessionStorage.removeItem('regal-resume-pin'); return true; }
+    const inp = pinInput(), btn = findButtons(SHOW_RE)[0];
+    if (!inp || !btn) return false;
+    sessionStorage.removeItem('regal-resume-pin');
+    inp.focus(); setValue(inp, r.pin); btn.click();
+    return true;
+  }
+
   // ---------------------------------------------------------------- okienko (Shadow DOM – štýly stránky ho neovplyvnia)
   const host = document.createElement('div');
   host.id = 'regal-panel-host';
@@ -138,7 +319,8 @@
     .head button { all: unset; cursor: pointer; width: 24px; height: 24px; text-align: center; line-height: 24px; border-radius: 6px; font-size: 16px; }
     .head button:hover { background: rgba(255,255,255,.15); }
     .logo { width: 18px; height: 18px; }
-    .body { padding: 12px; display: grid; gap: 10px; }
+    .body > * { min-width: 0; }
+    .body { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-height: calc(100vh - 90px); overflow: auto; }
     .place { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: #FFC21A; color: #16203A;
       border: 5px solid transparent; background: linear-gradient(#FFC21A,#FFC21A) padding-box, repeating-linear-gradient(-45deg,#16203A 0 9px,#FFC21A 9px 18px) border-box; }
     .place.allegro { background: linear-gradient(#E6D7FF,#E6D7FF) padding-box, repeating-linear-gradient(-45deg,#7B3FCF 0 9px,#E6D7FF 9px 18px) border-box; }
@@ -148,16 +330,38 @@
     .note { font-size: 13px; background: #EEF1F4; padding: 6px 8px; border-radius: 8px; }
     svg.map { width: 100%; height: auto; display: block; background: #F4F6F1; border-radius: 8px; }
     .msg { font-size: 14px; line-height: 1.4; }
-    .msg.err { color: #C62F2F; } .msg.warn { color: #9A5B00; }
+    .msg.err { color: #C62F2F; } .msg.warn { color: #9A5B00; } .msg.ok { color: #17845F; font-weight: 600; }
+    .muted { color: #7B849A; } .err { color: #C62F2F; }
     .row { display: flex; gap: 8px; }
-    .btn { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 9px 10px; border-radius: 9px; font-size: 14px; font-weight: 600; border: 1.5px solid #C3CBD6; color: #16203A; }
+    .btn { all: unset; box-sizing: border-box; min-width: 0; cursor: pointer; flex: 1; text-align: center; padding: 9px 10px; border-radius: 9px; font-size: 14px; font-weight: 600; border: 1.5px solid #C3CBD6; color: #16203A; }
     .btn:hover { border-color: #7B849A; }
     .btn.danger { background: #C62F2F; border-color: #C62F2F; color: #fff; }
+    .btn.primary { background: #1F4FD8; border-color: #1F4FD8; color: #fff; }
+    .btn.sm { flex: 0 0 auto; padding: 5px 9px; font-size: 13px; }
     .btn.pulse { animation: pulse 1s ease-in-out 3; }
     @keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(198,47,47,.3); } }
     .btn[disabled] { opacity: .5; pointer-events: none; }
+    .link { all: unset; cursor: pointer; font-size: 13px; color: #1F4FD8; font-weight: 600; }
     .mini .body { display: none; }
     .mini { width: auto; max-width: 320px; }
+    .cash { border-radius: 10px; background: #E9F7EF; border: 2px solid #17845F; padding: 8px 10px; display: grid; gap: 7px; }
+    .cash-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
+    .cash-top b { font-size: 26px; font-weight: 800; }
+    .cash-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .cash-l { font-size: 13px; color: #4B5670; }
+    .chip { cursor: pointer; padding: 3px 6px; border-radius: 8px; border: 1.5px solid #9CC7B0; background: #fff; font-size: 14px; font-weight: 700; }
+    .chip.on { background: #17845F; border-color: #17845F; color: #fff; }
+    .cash-in { width: 50px; height: 30px; border: 1.5px solid #9CC7B0; border-radius: 8px; padding: 0 6px; font-size: 14px; }
+    .cash-out { font-size: 15px; } .cash-out b { font-size: 22px; font-weight: 800; }
+    .pend { border-radius: 10px; background: #FFF3CC; border: 2px solid #FFC21A; padding: 8px 10px; display: grid; gap: 6px; }
+    .pend-h { font-size: 13px; font-weight: 700; }
+    .pend-n { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+    .pin { font: 800 18px ui-monospace, Consolas, monospace; letter-spacing: .08em; }
+    .hist { display: grid; gap: 4px; max-height: 330px; overflow: auto; }
+    .h-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: #EEF1F4; }
+    .h-info { flex: 1; min-width: 0; }
+    .h-n { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .h-m { font-size: 12px; color: #4B5670; }
   </style>
   <div class="card" part="card">
     <div class="head" data-toggle title="Zbaliť / rozbaliť">
@@ -173,6 +377,7 @@
   let current = null;        // číslo, ktoré je práve zobrazené
   let state = null;          // výsledok vyhľadania
   let hiddenFor = null;      // používateľ okienko zavrel pre toto číslo
+  let releasedTimer = null;
 
   root.querySelector('[data-toggle]').addEventListener('click', (e) => {
     if (e.target.closest('[data-close]')) return;
@@ -180,7 +385,7 @@
     sessionStorage.setItem('regal-mini', card.classList.contains('mini') ? '1' : '0');
   });
   root.querySelector('[data-close]').addEventListener('click', () => {
-    if (!current) sessionStorage.setItem('regal-idle-hidden', '1');
+    if (!current) sessionStorage.setItem('regal-idle-hidden', String(Date.now()));
     hiddenFor = current; host.remove();
   });
   const isTop = window.top === window;
@@ -193,7 +398,6 @@
   });
 
   function show() { if (!host.isConnected) document.documentElement.append(host); }
-
   // ---------------------------------------------------------------- mini mapa
   const GROUPS = { A: 4, B: 4, C: 3, D: 4, E: 2, F: 2 };
   const lerp = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
@@ -234,62 +438,113 @@
     return `<svg class="map" viewBox="0 0 ${W} ${H}" aria-label="Mapa uloženia">${s}</svg>`;
   }
 
+
   // ---------------------------------------------------------------- vykreslenie
   const LOC = { shelf: 'Polica, sektor', table: 'Pracovný stôl', front: 'Na zemi pred stolom', allegro: 'Fialová Allegro polica' };
+
+  function historyHtml() {
+    const rows = pinList.map((x, i) => `<div class="h-row">
+        <div class="h-info"><div class="h-n">${x.number ? esc(fmt(x.number)) : '<i>číslo sa nezobrazilo</i>'}</div>
+        <div class="h-m">${esc(when(x.at))} · ${ST[x.status] || ''}</div></div>
+        <span class="pin">${esc(x.pin)}</span>
+        <span class="btn sm" data-use="${i}" title="Vpísať PIN a zobraziť zásielku">Použiť</span></div>`).join('');
+    return `<div class="msg"><b>Posledné PIN-y</b> <span class="muted">· ${PIN_DAYS} dní, iba v tomto počítači</span></div>
+      <div class="hist">${rows || '<div class="msg muted">Zatiaľ žiadne.</div>'}</div>
+      <div class="row"><span class="btn" data-back>Späť</span></div>`;
+  }
+
   function render() {
-    numEl.textContent = current ? fmt(current) : 'čakám na číslo zásielky';
+    numEl.textContent = current ? fmt(current) : view === 'history' ? 'posledné PIN-y' : 'čakám na číslo zásielky';
     if (!current) {
+      if (view === 'history') {
+        body.innerHTML = historyHtml();
+        root.querySelector('[data-back]').addEventListener('click', () => { view = null; render(); });
+        root.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => resumePin(pinList[Number(b.dataset.use)].pin)));
+        return;
+      }
+      const pend = pendingPin();
       // nečinný stav: malý pruh = rozšírenie na stránke beží; dá sa aj ručne vyhľadať
-      body.innerHTML = `<div class="msg">Po zadaní PIN v Balíkove sa tu ukáže, kde je zásielka uložená.</div>
+      body.innerHTML = `${pend ? `<div class="pend">
+          <div class="pend-h">Nedokončený výdaj · ${esc(ago(pend.at))}</div>
+          <div class="pend-n">${esc(fmt(pend.number))}</div>
+          <div>PIN <span class="pin">${esc(pend.pin)}</span></div>
+          <div class="row"><span class="btn primary" data-resume>Pokračovať</span><span class="btn" data-dismiss title="Zákazník si zásielku nevzal">Nevydané</span></div>
+        </div>` : ''}
+        <div class="msg">Po zadaní PIN v Balíkove sa tu ukáže, kde je zásielka uložená.</div>
         <form class="row" data-manual><input data-manual-input placeholder="Číslo zásielky" style="flex:2;min-width:0;padding:8px 10px;border:1.5px solid #C3CBD6;border-radius:9px;font-size:14px">
-        <button class="btn" style="flex:1">Hľadať</button></form>`;
+        <button class="btn" style="flex:1">Hľadať</button></form>
+        ${pinList.length ? `<span class="link" data-hist>Posledné PIN-y (${pinList.length})</span>` : ''}`;
       root.querySelector('[data-manual]').addEventListener('submit', (e) => {
         e.preventDefault();
         const n = normalize(root.querySelector('[data-manual-input]').value);
         if (n.length >= 5) { card.classList.remove('mini'); lookup(n, true); }
       });
+      root.querySelector('[data-manual-input]').addEventListener('keydown', (e) => e.stopPropagation(), true);
+      root.querySelector('[data-hist]')?.addEventListener('click', () => { view = 'history'; card.classList.remove('mini'); render(); });
+      if (pend) {
+        root.querySelector('[data-resume]').addEventListener('click', () => resumePin(pend.pin));
+        root.querySelector('[data-dismiss]').addEventListener('click', () => markPin(pend.number, 'dismissed'));
+        const id = `${pend.pin}|${pend.at}`;
+        if (pendShown !== id) { pendShown = id; card.classList.remove('mini'); }
+      }
       return;
     }
-    if (!state) { body.innerHTML = '<div class="msg">Hľadám v Regáli…</div>'; return; }
+    view = null;
+    if (!state) { body.innerHTML = `<div class="msg">Hľadám v Regáli…</div>${cashHtml()}`; bindCash(); return; }
     if (!state.ok) {
       body.innerHTML = `<div class="msg ${state.auth ? 'warn' : 'err'}">${esc(state.error)}</div>
-        ${state.auth ? '<div class="msg">Klikni na ikonu Regál vpravo hore v prehliadači a prihlás sa.</div>' : '<div class="row"><span class="btn" data-retry>Skúsiť znova</span></div>'}`;
+        ${state.auth ? '<div class="msg">Klikni na ikonu Regál vpravo hore v prehliadači a prihlás sa.</div>' : '<div class="row"><span class="btn" data-retry>Skúsiť znova</span></div>'}${cashHtml()}`;
       root.querySelector('[data-retry]')?.addEventListener('click', () => lookup(current, true));
+      bindCash();
       return;
     }
     const p = state.parcel;
     const openUrl = `${state.appUrl}?q=${encodeURIComponent(current)}`;
     if (state.released) {
-      body.innerHTML = `<div class="msg">Zásielka je odstránená z Regálu.</div><div class="row"><span class="btn" data-undo>Späť</span></div>`;
+      body.innerHTML = `<div class="msg ${state.auto ? 'ok' : ''}">${state.auto ? 'Vydaná ✓ – automaticky odstránená z Regálu.' : 'Zásielka je odstránená z Regálu.'}</div>
+        <div class="row"><span class="btn" data-undo title="Vrátiť zásielku do Regálu na pôvodné miesto">Späť</span></div>`;
       root.querySelector('[data-undo]').addEventListener('click', undoRelease);
       return;
     }
+    if (state.ask) {
+      body.innerHTML = `<div class="msg">Balíkovo sa po „Potvrdenie doručenia“ obnovilo. <b>Bola zásielka vydaná?</b></div>
+        <div class="row"><span class="btn danger" data-release>Áno – odstrániť z Regálu</span><span class="btn" data-no>Nie</span></div>`;
+      root.querySelector('[data-release]').addEventListener('click', releaseNow);
+      root.querySelector('[data-no]').addEventListener('click', () => { current = null; state = null; cash = null; card.classList.add('mini'); render(); });
+      return;
+    }
     if (!p) {
-      body.innerHTML = `<div class="msg warn">Táto zásielka v Regáli nie je – nemá zaznamenané miesto.</div>
+      body.innerHTML = `<div class="msg warn">Táto zásielka v Regáli nie je – nemá zaznamenané miesto.</div>${cashHtml()}
         <div class="row"><a class="btn" href="${esc(openUrl)}" target="_blank" rel="noopener">Otvoriť Regál</a></div>`;
+      bindCash();
       return;
     }
     const big = p.location === 'shelf' ? p.sector : p.location === 'allegro' ? 'Allegro' : p.location === 'table' ? 'Stôl' : 'Pred stolom';
+    const relLabel = state.watching ? 'Čakám na potvrdenie…' : state.awaitRelease ? 'Vydaná? Odstrániť z Regálu' : 'Vydaná – odstrániť';
     body.innerHTML = `
       <div class="place${p.location === 'allegro' ? ' allegro' : ''}"><span class="big">${esc(big)}</span><span class="where">${esc(LOC[p.location] || '')}</span></div>
+      ${cashHtml()}
       ${miniMap(state.zones, p)}
       <div class="meta">${p.package_type === 'bag' ? 'Sáčok' : 'Krabica'}${p.created_at ? ` · uložená ${new Date(p.created_at).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}</div>
       ${p.note ? `<div class="note">${esc(p.note)}</div>` : ''}
       <div class="row">
-        <span class="btn danger" data-release title="Odstráni zásielku z Regálu (po vydaní zákazníkovi)">Vydaná – odstrániť</span>
+        <span class="btn danger${state.awaitRelease && !state.watching ? ' pulse' : ''}" data-release title="Odstráni zásielku z Regálu (po vydaní zákazníkovi)">${relLabel}</span>
         <a class="btn" href="${esc(openUrl)}" target="_blank" rel="noopener">Otvoriť v Regáli</a>
       </div>`;
     root.querySelector('[data-release]').addEventListener('click', releaseNow);
+    bindCash();
   }
 
   async function lookup(number, force = false) {
     if (!number) return;
+    attachNumber(number);
     if (number === current && !force) return;
     current = number;
     state = null;
     if (hiddenFor === number) return;
     hiddenFor = null;
     card.classList.remove('mini');      // nájdená zásielka sa vždy ukáže rozbalená
+    updateCash();
     show(); render();
     const r = await send({ type: 'lookup', number });
     if (current !== number) return;     // medzitým sa zobrazila iná zásielka
@@ -297,63 +552,156 @@
     render();
   }
 
+  async function doRelease(auto) {
+    const number = current, backup = state.parcel;
+    const r = await send({ type: 'release', number });
+    if (current !== number) return;
+    if (!r.ok) { state = { ...state, ok: false, error: r.error }; render(); return; }
+    state = { ...state, released: true, auto, backup, awaitRelease: true, watching: false, ask: false };
+    markPin(number, 'delivered');
+    card.classList.remove('mini'); render();
+    clearTimeout(releasedTimer);
+    // po chvíli okienko späť do pruhu (ak Balíkovo zásielku zo stránky odstránilo)
+    releasedTimer = setTimeout(() => {
+      if (current === number && state?.released && findNumber() !== number) { current = null; state = null; cash = null; card.classList.add('mini'); render(); }
+    }, 30000);
+  }
+
   async function releaseNow(e) {
     const btn = e.currentTarget;
     if (btn.hasAttribute('disabled')) return;
     btn.setAttribute('disabled', '');
     btn.textContent = 'Odstraňujem…';
-    const backup = state.parcel;
-    const r = await send({ type: 'release', number: current });
-    if (!r.ok) { state = { ...state, ok: false, error: r.error }; render(); return; }
-    state = { ...state, released: true, backup };
-    render();
+    await doRelease(false);
   }
 
   async function undoRelease() {
     const b = state.backup;
     const r = await send({ type: 'restore', parcel: b });
     if (!r.ok) { state = { ...state, ok: false, error: r.error }; render(); return; }
-    state = { ...state, released: false, parcel: b };
+    state = { ...state, released: false, auto: false, parcel: b, awaitRelease: false };
+    markPin(current, 'shown');
+    render();
+  }
+
+  // ---------------------------------------------------------------- potvrdenie doručenia → odstránenie z Regálu
+  const OK_RE = /(úspešn|uspesn|bola\s+(úspešne\s+)?(doručen|vydan|odovzdan|prevzat)|doručenie\s+(bolo\s+)?potvrden|zásielka\s+(bola\s+)?vydan)/i;
+  const ERR_RE = /(chyb|error|nepodaril|zlyhal|neplatn|povinn|mus[ií]te|je\s+potrebn|vyplňte|označte|nie\s+je\s+možn|nemožno|neočakávan)/i;
+  let confirmWatch = null;
+  function watchConfirm(number) {
+    confirmWatch?.stop();
+    const started = Date.now(), path = location.pathname;
+    let okSeen = false, errSeen = false, goneAt = 0;
+    const look = (t) => { if (!t) return; t = t.slice(0, 600); if (ERR_RE.test(t)) errSeen = true; else if (OK_RE.test(t)) okSeen = true; };
+    const mo = new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === 'characterData') look(m.target.textContent);
+        for (const n of m.addedNodes) look(n.nodeType === 3 ? n.textContent : (n.innerText || n.textContent));
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    sessionStorage.setItem('regal-confirm', JSON.stringify({ number, at: started }));
+    const iv = setInterval(() => {
+      const n = findNumber();
+      if (n === number) goneAt = 0; else goneAt ||= Date.now();
+      const loginShown = Boolean(document.querySelector('input[type="password"]'));
+      let verdict = null;
+      if (errSeen) verdict = 'error';
+      else if (okSeen) verdict = 'ok';
+      else if (goneAt && Date.now() - goneAt > 1200 && location.pathname === path && !loginShown) verdict = 'ok';
+      else if (Date.now() - started > 15000) verdict = 'unknown';
+      if (verdict) { stop(); onConfirmResult(number, verdict); }
+    }, 300);
+    function stop() { mo.disconnect(); clearInterval(iv); confirmWatch = null; sessionStorage.removeItem('regal-confirm'); }
+    confirmWatch = { stop };
+  }
+
+  async function onConfirmResult(number, verdict) {
+    const mine = current === number && state;
+    if (mine) state.watching = false;
+    if (verdict === 'error') { if (mine) state.awaitRelease = false; render(); return; }   // Balíkovo nahlásilo chybu → nič neodstraňujeme
+    if (verdict === 'unknown') { render(); return; }                                     // neisté → tlačidlo „Vydaná? Odstrániť z Regálu“
+    markPin(number, 'delivered');
+    if (!mine || !state.ok || !state.parcel || state.released) { if (mine) state.awaitRelease = false; render(); return; }
+    await doRelease(true);
+  }
+
+  async function askAfterReload(number) {
+    current = number; state = null; cash = null;
+    card.classList.remove('mini'); show(); render();
+    const r = await send({ type: 'lookup', number });
+    if (current !== number) return;
+    state = { ...r, ask: Boolean(r.ok && r.parcel), awaitRelease: Boolean(r.ok && r.parcel) };
     render();
   }
 
   // ---------------------------------------------------------------- sledovanie stránky
   let t = null;
-  const check = () => { clearTimeout(t); t = setTimeout(() => { const n = findNumber(); if (n) lookup(n); }, 250); };
+  const check = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (onSubmitPage()) return;
+      const n = findNumber();
+      if (n) lookup(n);
+      updateCash();
+    }, 250);
+  };
   new MutationObserver(check).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['value'] });
   document.addEventListener('input', check, true);
   // hodnotu políčka môže stránka nastaviť skriptom bez udalosti → občas skontrolujeme aj tak
   let goneSince = 0;
   setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible' || onSubmitPage()) return;
     const n = findNumber();
-    if (n) { goneSince = 0; lookup(n); return; }
+    if (n) { goneSince = 0; lookup(n); updateCash(); return; }
     // číslo zo stránky zmizlo (napr. po potvrdení doručenia) → okienko späť do pruhu „čakám“
     if (current && !(state && (state.released || state.awaitRelease))) {
       goneSince ||= Date.now();
-      if (Date.now() - goneSince > 1500) { current = null; state = null; goneSince = 0; card.classList.add('mini'); render(); }
+      if (Date.now() - goneSince > 1500) { current = null; state = null; cash = null; goneSince = 0; card.classList.add('mini'); render(); }
     }
   }, 1200);
   let burst = null;
   const armBurst = () => {
     clearInterval(burst);
     let k = 0;
-    burst = setInterval(() => { const n = findNumber(); if (n) lookup(n); if (++k > 40) clearInterval(burst); }, 300);
+    burst = setInterval(() => { const n = findNumber(); if (n) { lookup(n); updateCash(); } if (++k > 40) clearInterval(burst); }, 300);
   };
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('button, input[type="submit"], [role="button"]');
-    if (b && /zobrazi[tť]\s+inform[aá]cie/i.test(text(b) || b.value || '')) { hiddenFor = null; armBurst(); }
+    if (b && SHOW_RE.test(btnText(b))) { hiddenFor = null; rememberPin(pinInput()?.value); armBurst(); }
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const pi = pinInput();
+    if (pi && e.target === pi) { hiddenFor = null; rememberPin(pi.value); armBurst(); }
   }, true);
   check();
   // v hlavnom okne ukážeme malý pruh „Regál · čakám na číslo zásielky“ – je vidieť, že rozšírenie beží
-  const relevant = () => /shipment-delivery|vydaj|delivery/i.test(location.pathname) || findLabels().length > 0;
+  const relevant = () => !onSubmitPage() && (/shipment-delivery|vydaj|delivery/i.test(location.pathname) || findLabels().length > 0 || Boolean(pinInput()));
   function showIdle() {
-    if (!isTop || current || host.isConnected || sessionStorage.getItem('regal-idle-hidden') === '1') return;
+    if (!isTop || current) return;
+    if (onSubmitPage()) { if (host.isConnected) host.remove(); return; }
+    if (host.isConnected) return;
+    const hiddenAt = Number(sessionStorage.getItem('regal-idle-hidden') || 0);
+    const pend = pendingPin();
+    if (hiddenAt && !(pend && pend.at > hiddenAt)) return;
     if (!relevant()) return;
     card.classList.add('mini'); show(); render();
   }
+  loadPins().then(() => { if (!current && host.isConnected) render(); });
   setTimeout(showIdle, 600);
   setInterval(showIdle, 2000);   // aplikácia Balíkova mení stránky bez načítania (SPA)
+
+  if (isTop) {
+    // „Pokračovať“ z inej stránky Balíkova: po otvorení výdaja doplníme PIN
+    let k = 0;
+    const iv = setInterval(() => { if (tryResume() || ++k > 30) clearInterval(iv); }, 500);
+    // Balíkovo sa obnovilo hneď po „Potvrdenie doručenia“ → opýtame sa
+    let pc = null;
+    try { pc = JSON.parse(sessionStorage.getItem('regal-confirm') || 'null'); } catch { /* nevadí */ }
+    sessionStorage.removeItem('regal-confirm');
+    if (pc?.number && Date.now() - pc.at < 90000) setTimeout(() => { if (!findNumber()) askAfterReload(pc.number); }, 1500);
+  }
 
   // okno rozšírenia sa môže opýtať, či tu skript beží a čo našiel
   chrome.runtime.onMessage.addListener((msg, _s, reply) => {
@@ -364,20 +712,17 @@
         .filter((o) => o && /^https?:/.test(o) && o !== location.origin))];
       reply({ ok: true, top: isTop, number: current, labels, url: location.href, frames });
     }
+    if (msg?.type === 'usePin' && isTop) { resumePin(msg.pin); reply({ ok: true }); }
   });
 
-  // po „Potvrdenie doručenia“ v Balíkove pripomenieme odstránenie z Regálu
+  // po „Potvrdenie doručenia“ v Balíkove: počkáme na výsledok a pri úspechu zásielku odstránime z Regálu
   document.addEventListener('click', (e) => {
-    const b = e.target.closest?.('button, a, input[type="button"], input[type="submit"]');
-    if (!b || host.contains(b)) return;
-    if (/potvrdenie\s+doru[cč]enia/i.test(text(b) || b.value || '')) {
-      setTimeout(() => {
-        const rel = root.querySelector('[data-release]');
-        if (rel) {
-          if (state) state.awaitRelease = true;   // okienko ostane, aj keď Balíkovo číslo zo stránky odstráni
-          card.classList.remove('mini'); rel.classList.add('pulse'); rel.textContent = 'Vydaná? Odstrániť z Regálu';
-        }
-      }, 300);
-    }
+    const b = e.target.closest?.('button, a, input[type="button"], input[type="submit"], [role="button"]');
+    if (!b || host.contains(b) || !CONFIRM_RE.test(btnText(b))) return;
+    const number = findNumber() || current;   // rozhoduje číslo, ktoré je práve na stránke
+    if (!number) return;
+    if (number !== current) lookup(number);
+    if (state && current === number) { state.awaitRelease = true; state.watching = true; card.classList.remove('mini'); render(); }
+    watchConfirm(number);
   }, true);
 })();
