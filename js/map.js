@@ -471,7 +471,7 @@ export class MapView {
       const isFound = list.some((p) => p.tracking_number === found);
       const single = list.length === 1;
       const draggable = this.mode === 'view' && single && isSel && (p0.location === 'table' || p0.location === 'front');
-      const label = single ? (p0.slot ? String(p0.slot) : p0.tracking_number.slice(-4)) : String(list.length);
+      const label = single ? p0.tracking_number.slice(-4) : String(list.length);
       const b = el('button', {
         class: `marker loc-${p0.location}${isSel ? ' selected' : ''}${isFound ? ' found' : ''}${single ? '' : ' cluster'}${list.some((p) => p._pending) ? ' pending' : ''}${single && p0.package_type === 'bag' ? ' bag' : ''}${draggable ? ' draggable' : ''}`,
         type: 'button',
