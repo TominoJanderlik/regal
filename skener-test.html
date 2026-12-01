@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regál – skúška skenera</title>
+<style>
+  :root { --ink: #16203A; --ink2: #4B5670; --paper: #E7EBF0; --card: #fff; --line: #C3CBD6; --signal: #FFC21A; --ok: #17845F; --warn: #B26A00; --err: #C62F2F; --action: #1F4FD8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 'Segoe UI', system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+  header { background: var(--ink); color: #fff; padding: 14px 20px; display: flex; align-items: center; gap: 10px; }
+  header b { font-size: 20px; }
+  header svg { width: 28px; height: 28px; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .card { background: var(--card); border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 0 rgba(22,32,58,.06), 0 8px 24px -14px rgba(22,32,58,.35); }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  ol { margin: 0; padding-left: 1.3em; } li { margin: 4px 0; }
+  .safe { background: #E9F6F0; border-left: 5px solid var(--ok); padding: 10px 14px; border-radius: 8px; }
+  button { font: inherit; font-weight: 700; cursor: pointer; border-radius: 12px; border: 0; padding: 14px 22px; background: var(--signal); color: var(--ink); font-size: 18px; }
+  button.secondary { background: #fff; border: 1.5px solid var(--line); font-size: 15px; padding: 9px 14px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #log { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  #log li { padding: 8px 12px; border-radius: 8px; background: #F3F5F8; }
+  #log li.ok { background: #E9F6F0; color: #0E5E43; }
+  #log li.warn { background: #FFF4DD; color: #7A4A00; }
+  #log li.err { background: #FDECEC; color: #8E1F1F; font-weight: 600; }
+  .summary { font-size: 18px; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #E1E6EC; vertical-align: top; }
+  th { color: var(--ink2); font-weight: 600; font-size: 13px; }
+  td.code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 15px; word-break: break-all; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #EEF1F4; }
+  .t-sps { background: #FFE9A8; } .t-packeta { background: #FCE0D2; } .t-shelf { background: #DCE6FF; } .t-ean { background: #EEE; }
+  details { font-size: 13px; color: var(--ink2); }
+  pre { white-space: pre-wrap; word-break: break-all; background: #F3F5F8; padding: 10px; border-radius: 8px; max-height: 300px; overflow: auto; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="3" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M3 13h26M3 21h26M16 4v24" stroke="#fff" stroke-width="2.4"/><rect x="18.5" y="14.8" width="8" height="4.6" rx="1" fill="#FFC21A"/></svg>
+  <b>Regál · skúška skenera</b>
+</header>
+<main>
+  <section class="card">
+    <h2>Postup</h2>
+    <ol>
+      <li>Packetu spracuj ako vždy (aby v skeneri neboli Packeta zásielky).</li>
+      <li>Naskenuj 2–3 SPS balíky a hocijaký štítok police.</li>
+      <li>Pripoj skener cez USB-C.</li>
+      <li>Klikni na žlté tlačidlo nižšie a v okne vyber <b>Opticon USB Code Reader(1D) (COM5)</b>.</li>
+      <li>Pošli mi snímku výsledku (alebo klikni „Skopírovať výsledok“ a vlož ho do chatu).</li>
+    </ol>
+    <p class="safe">Táto stránka kódy <b>iba prečíta</b>. Nič v skeneri nezmaže, nič neuloží a nič nemení na jeho nastavení – kódy v ňom zostanú pre Packetu.</p>
+    <div class="row">
+      <button id="go" type="button">Pripojiť skener a prečítať kódy</button>
+    </div>
+    <p id="noserial" class="safe" style="background:#FDECEC;border-color:#C62F2F" hidden></p>
+  </section>
+
+  <section class="card">
+    <h2>Priebeh</h2>
+    <ul id="log"><li>Čakám na kliknutie.</li></ul>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <h2>Kódy v skeneri</h2>
+    <p class="summary" id="summary"></p>
+    <table>
+      <thead><tr><th>#</th><th>Naskenované</th><th>Kód</th><th>Čo to je</th><th>Typ kódu</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="row"><button class="secondary" id="copy" type="button">Skopírovať výsledok</button><span id="copied"></span></div>
+    <details><summary>Technické údaje (pre Claude)</summary><pre id="hex"></pre></details>
+  </section>
+</main>
+
+<script>
+'use strict';
+// ------------------------------------------------------------------ protokol OPN-2001 (Opticon „RBBV“)
+// Rámec: opcode, 0x02, dĺžka, [dáta, 0x00], CRC-16 (0xA001, init 0xFFFF, final XOR 0xFFFF, big-endian).
+// Používajú sa IBA príkazy na čítanie: 0x01 prebudenie/info, 0x08 čítanie nastavenia, 0x07 stiahnutie kódov.
+// Mazanie (0x02), zmena nastavení (0x03), čas (0x09) ani vypnutie (0x05) sa nikdy neposielajú.
+const OP_WAKE = 0x01, OP_GET_PARAM = 0x08, OP_GET_DATA = 0x07;
+const PARAM_AUTO_CLEAR = 0x0F;
+
+const CRC_TABLE = (() => {
+  const t = [];
+  for (let i = 0; i < 256; i++) {
+    let crc = 0, b = i;
+    for (let k = 0; k < 8; k++) { crc = ((b ^ crc) & 1) ? (crc >>> 1) ^ 0xA001 : crc >>> 1; b >>>= 1; }
+    t.push(crc);
+  }
+  return t;
+})();
+function crc16(bytes) {
+  let crc = 0xFFFF;
+  for (const b of bytes) crc = CRC_TABLE[(b ^ crc) & 0xFF] ^ (crc >>> 8);
+  return (~crc) & 0xFFFF;
+}
+function buildFrame(opcode, payload = []) {
+  const data = [opcode, 0x02, payload.length & 0x1F, ...payload];
+  if (payload.length) data.push(0x00);
+  const c = crc16(data);
+  return new Uint8Array([...data, c >> 8, c & 0xFF]);
+}
+
+const SYMBOLOGY = { 0x01: 'Code 39', 0x02: 'Codabar', 0x03: 'Code 128', 0x04: 'D25', 0x06: 'ITF', 0x07: 'Code 93', 0x08: 'UPC-A', 0x09: 'UPC-E',
+  0x0A: 'EAN-8', 0x0B: 'EAN-13', 0x0F: 'GS1-128', 0x11: 'PDF-417', 0x13: 'Code 39 Full ASCII', 0x1B: 'Data Matrix', 0x1C: 'QR' };
+
+function unpackTimestamp(v) {
+  const y = 2000 + (v & 0x3F), mo = (v >>> 6) & 0x0F, d = (v >>> 10) & 0x1F, h = (v >>> 15) & 0x1F, mi = (v >>> 20) & 0x3F, s = (v >>> 26) & 0x3F;
+  if (!mo || mo > 12 || !d || h > 23 || mi > 59 || s > 59) return null;
+  return new Date(y, mo - 1, d, h, mi, s);
+}
+
+// ------------------------------------------------------------------ čítanie zo sériového portu s časovým limitom
+class ByteReader {
+  constructor(port) {
+    this.buf = []; this.waiters = []; this.closed = false; this.dump = [];
+    this.reader = port.readable.getReader();
+    this.pump();
+  }
+  async pump() {
+    try {
+      for (;;) {
+        const { value, done } = await this.reader.read();
+        if (done) break;
+        if (value?.length) { this.buf.push(...value); this.dump.push(...value); this.wake(); }
+      }
+    } catch (e) { /* port zatvorený alebo odpojený */ }
+    this.closed = true; this.wake();
+  }
+  wake() { const w = this.waiters; this.waiters = []; w.forEach((f) => f()); }
+  discard() { this.buf = []; }
+  async readExact(n, ms, what) {
+    const end = Date.now() + ms;
+    while (this.buf.length < n) {
+      const left = end - Date.now();
+      if (left <= 0 || this.closed) throw Object.assign(new Error(`Skener neodpovedal (${what}: ${this.buf.length}/${n} B)`), { timeout: true });
+      await new Promise((r) => { this.waiters.push(r); setTimeout(r, Math.min(left, 250)); });
+    }
+    return this.buf.splice(0, n);
+  }
+  async readUpTo(n, ms) {   // na voliteľné CRC na konci
+    const end = Date.now() + ms;
+    while (this.buf.length < n && Date.now() < end && !this.closed) await new Promise((r) => { this.waiters.push(r); setTimeout(r, 100); });
+    return this.buf.splice(0, Math.min(n, this.buf.length));
+  }
+  async release() { try { await this.reader.cancel(); } catch {} try { this.reader.releaseLock(); } catch {} }
+}
+
+async function readFrame(rd, what) {
+  const head = await rd.readExact(3, 2500, what);
+  const len = head[2] & 0x1F;
+  const payload = await rd.readExact(len, 2500, what);
+  const pad = len ? await rd.readExact(1, 2500, what) : [];
+  const crc = await rd.readExact(2, 2500, what);
+  const body = [...head, ...payload, ...pad];
+  const ok = crc16(body) === ((crc[0] << 8) | crc[1]);
+  return { opcode: head[0], payload, crcOk: ok };
+}
+
+async function readScans(rd) {
+  const head = await rd.readExact(10, 8000, 'začiatok zoznamu');
+  let deviceId = 0n;
+  for (const b of head.slice(2)) deviceId = (deviceId << 8n) | BigInt(b);
+  const scans = [];
+  const body = [...head];
+  for (;;) {
+    const [len] = await rd.readExact(1, 5000, 'dĺžka záznamu');
+    body.push(len);
+    if (len === 0) break;
+    if (len < 5) throw new Error(`Neplatná dĺžka záznamu ${len}`);
+    const rec = await rd.readExact(len, 5000, 'záznam');
+    body.push(...rec);
+    const ts = ((rec[len - 4] << 24) >>> 0) + (rec[len - 3] << 16) + (rec[len - 2] << 8) + rec[len - 1];
+    scans.push({ symbology: rec[0], code: String.fromCharCode(...rec.slice(1, len - 4)), time: unpackTimestamp(ts) });
+    if (scans.length > 20000) throw new Error('Príliš veľa záznamov – niečo nesedí.');
+  }
+  const crc = await rd.readUpTo(2, 800);
+  const crcOk = crc.length === 2 ? crc16(body) === ((crc[0] << 8) | crc[1]) : null;
+  return { deviceId, scans, crcOk };
+}
+
+// ------------------------------------------------------------------ rozpoznanie kódov (rovnaké pravidlá ako Regál)
+function isEan(s) {
+  if (!/^\d+$/.test(s) || ![8, 12, 13].includes(s.length)) return false;
+  const d = s.split('').map(Number), check = d.pop();
+  let sum = 0; d.reverse().forEach((x, i) => { sum += x * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (sum % 10)) % 10 === check;
+}
+function classify(raw) {
+  const c = String(raw).trim().toUpperCase();
+  if (/^SK\d[0-9A-Z]{15}$/.test(c)) return ['SPS zásielka', 't-sps'];
+  if (/^(JJD|JVGL)[0-9A-Z]{10,30}$/.test(c)) return ['SPS / DHL zásielka', 't-sps'];
+  if (/^Z\d{10}$/.test(c)) return ['Packeta zásielka', 't-packeta'];
+  if (/^REGAL-/.test(c) || /^[A-F][1-4]$/.test(c) || c.length <= 6) return ['štítok police?', 't-shelf'];
+  if (isEan(c)) return ['kód výrobku (EAN)', 't-ean'];
+  return ['iný kód', ''];
+}
+
+// ------------------------------------------------------------------ UI
+const $ = (s) => document.querySelector(s);
+const hexLines = [];
+let resultText = '';
+const hex = (arr) => Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join(' ');
+function log(text, kind = '') {
+  const li = document.createElement('li');
+  li.textContent = text; if (kind) li.className = kind;
+  $('#log').append(li);
+  resultText += `${kind ? `[${kind}] ` : ''}${text}\n`;
+}
+function tech(line) { hexLines.push(line); $('#hex').textContent = hexLines.join('\n'); }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+if (!('serial' in navigator)) {
+  $('#go').disabled = true;
+  const p = $('#noserial');
+  p.hidden = false;
+  p.innerHTML = location.protocol === 'file:'
+    ? 'Tento prehliadač nedovoľuje stránke otvorenej zo súboru pristupovať k portom. Otvor súbor v <b>Microsoft Edge</b> (pravé tlačidlo na súbor → Otvoriť v programe → Microsoft Edge). Ak to v Edge napíše tiež, napíš mi.'
+    : 'Prístup ku skeneru funguje iba v <b>Microsoft Edge</b> alebo <b>Google Chrome</b> na počítači.';
+}
+
+$('#copy').addEventListener('click', async () => {
+  const text = `${resultText}\n--- technické údaje ---\n${hexLines.join('\n')}`;
+  try { await navigator.clipboard.writeText(text); $('#copied').textContent = 'Skopírované – vlož to do chatu (Ctrl+V).'; }
+  catch { $('#copied').textContent = 'Kopírovanie nešlo – pošli radšej snímku obrazovky.'; }
+});
+
+$('#go').addEventListener('click', run);
+
+async function run() {
+  const btn = $('#go');
+  btn.disabled = true;
+  $('#log').replaceChildren(); $('#result').hidden = true; resultText = ''; hexLines.length = 0; $('#hex').textContent = '';
+  tech(`prehliadač: ${navigator.userAgent}`);
+  let port = null, rd = null, opened = false;
+  try {
+    // 1) výber portu
+    try {
+      port = await navigator.serial.requestPort();
+    } catch (e) {
+      log(e.name === 'NotFoundError' ? 'Nevybral si zariadenie. Klikni znova a vyber „Opticon USB Code Reader(1D) (COM5)“.' : `Výber zariadenia zlyhal: ${e.message}`, 'warn');
+      return;
+    }
+    const info = port.getInfo?.() || {};
+    tech(`port: VID=${info.usbVendorId?.toString(16) ?? '?'} PID=${info.usbProductId?.toString(16) ?? '?'}`);
+    if (info.usbVendorId && info.usbVendorId !== 0x065A) log('Vybrané zariadenie nie je od Opticonu – skontroluj, či si vybral COM5 (Opticon).', 'warn');
+
+    // 2) otvorenie – tu sa ukáže, či port neblokuje Packeta klient
+    try {
+      await port.open({ baudRate: 9600, dataBits: 8, parity: 'odd', stopBits: 1, flowControl: 'none', bufferSize: 65536 });
+      opened = true;
+      log('Port je voľný a otvorený ✓', 'ok');
+    } catch (e) {
+      tech(`open: ${e.name}: ${e.message}`);
+      log('Port je obsadený – pravdepodobne ho práve používa Packeta klient. Zavri Packeta klient (aj ikonku pri hodinách vpravo dole) a klikni znova.', 'err');
+      return;
+    }
+    rd = new ByteReader(port);
+
+    // 3) prebudenie a info o skeneri
+    let wake = null;
+    const attempts = [null, { requestToSend: false }, { requestToSend: true, dataTerminalReady: true }];
+    for (let i = 0; i < attempts.length && !wake; i++) {
+      if (attempts[i]) { try { await port.setSignals(attempts[i]); tech(`setSignals ${JSON.stringify(attempts[i])}`); } catch (e) { tech(`setSignals zlyhal: ${e.message}`); } }
+      rd.discard();
+      const f = buildFrame(OP_WAKE);
+      tech(`→ ${hex(f)}`);
+      const w = port.writable.getWriter(); await w.write(f); w.releaseLock();
+      try { wake = await readFrame(rd, 'prebudenie'); }
+      catch (e) { tech(`pokus ${i + 1}: ${e.message}; prijaté: ${hex(rd.dump)}`); }
+    }
+    if (!wake) { log('Skener neodpovedá. Skontroluj, či si vybral COM5 (Opticon) a či je skener nabitý. Ak áno, pošli mi technické údaje nižšie.', 'err'); return; }
+    tech(`← prebudenie: ${hex(rd.dump)} (CRC ${wake.crcOk ? 'OK' : 'NESEDÍ'})`);
+    const p = wake.payload;
+    let devId = 0n; for (const b of p.slice(1, 9)) devId = (devId << 8n) | BigInt(b);
+    const fw = String.fromCharCode(...p.slice(9, 17)).replace(/\0/g, '').trim();
+    log(`Skener odpovedá ✓ (výr. č. ${devId}, firmvér ${fw || '?'})`, 'ok');
+
+    // 4) bezpečnosť: má skener zapnuté „automatické mazanie po stiahnutí“?
+    rd.dump = []; rd.discard();
+    const gp = buildFrame(OP_GET_PARAM, [PARAM_AUTO_CLEAR]);
+    tech(`→ ${hex(gp)}`);
+    { const w = port.writable.getWriter(); await w.write(gp); w.releaseLock(); }
+    let autoClear = null;
+    try {
+      const r = await readFrame(rd, 'nastavenie automatického mazania');
+      tech(`← nastavenie: ${hex(rd.dump)} (CRC ${r.crcOk ? 'OK' : 'NESEDÍ'})`);
+      if (r.crcOk && r.payload.length >= 2 && r.payload[0] === PARAM_AUTO_CLEAR) autoClear = r.payload[1];
+    } catch (e) { tech(`nastavenie: ${e.message}; prijaté: ${hex(rd.dump)}`); }
+    if (autoClear === null) {
+      log('Nepodarilo sa overiť, či skener po stiahnutí sám nemaže kódy. Pre istotu kódy nesťahujem, aby Packeta o nič neprišla. Pošli mi technické údaje nižšie.', 'warn');
+      return;
+    }
+    if (autoClear !== 0) {
+      log('Skener má zapnuté „automatické mazanie po stiahnutí“. Kódy preto NEsťahujem – inak by o ne Packeta prišla. Napíš mi, vymyslíme iný postup.', 'warn');
+      return;
+    }
+    log('Skener po stiahnutí nič nemaže ✓', 'ok');
+
+    // 5) stiahnutie kódov (bez mazania)
+    rd.dump = []; rd.discard();
+    const gd = buildFrame(OP_GET_DATA);
+    tech(`→ ${hex(gd)}`);
+    { const w = port.writable.getWriter(); await w.write(gd); w.releaseLock(); }
+    const data = await readScans(rd);
+    tech(`← dáta (${rd.dump.length} B): ${hex(rd.dump.slice(0, 400))}${rd.dump.length > 400 ? ' …' : ''}`);
+    tech(`CRC dát: ${data.crcOk === null ? 'neprišlo' : data.crcOk ? 'OK' : 'NESEDÍ'}`);
+    if (data.crcOk === false) log('Kontrolný súčet dát nesedí – kódy zobrazujem, ale over ich.', 'warn');
+    show(data.scans);
+    log(`Hotovo. Prečítaných kódov: ${data.scans.length}. Nič sa nezmazalo – kódy zostali v skeneri pre Packetu.`, 'ok');
+  } catch (e) {
+    log(`Chyba: ${e.message}`, 'err');
+    tech(`chyba: ${e.stack || e}`);
+    if (rd) tech(`prijaté: ${hex(rd.dump)}`);
+  } finally {
+    // port vždy uvoľníme, aby ho mohla používať Packeta
+    if (rd) await rd.release();
+    if (opened) { try { await port.close(); tech('port zatvorený'); } catch (e) { tech(`close: ${e.message}`); } }
+    btn.disabled = false;
+  }
+}
+
+function show(scans) {
+  const counts = {};
+  const rows = scans.map((s, i) => {
+    const [kind, cls] = classify(s.code);
+    counts[kind] = (counts[kind] || 0) + 1;
+    const t = s.time ? s.time.toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–';
+    resultText += `${i + 1}. ${t}  ${s.code}  (${kind}, ${SYMBOLOGY[s.symbology] || `0x${s.symbology.toString(16)}`})\n`;
+    return `<tr><td>${i + 1}</td><td>${esc(t)}</td><td class="code">${esc(s.code)}</td><td><span class="tag ${cls}">${esc(kind)}</span></td><td>${esc(SYMBOLOGY[s.symbology] || `0x${s.symbology.toString(16)}`)}</td></tr>`;
+  });
+  $('#rows').innerHTML = rows.join('') || '<tr><td colspan="5">Skener je prázdny. Ak si niečo naskenoval, Packeta klient ho asi pri pripojení vyprázdnil.</td></tr>';
+  $('#summary').textContent = scans.length ? `Spolu ${scans.length}: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}` : 'Skener je prázdny.';
+  $('#result').hidden = false;
+}
+</script>
+</body>
+</html>

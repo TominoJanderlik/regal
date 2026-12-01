@@ -35,6 +35,10 @@
     </form>
     <div class="top-actions">
       <button type="button" class="sync-pill" id="sync-pill" data-state="idle"><span class="dot" aria-hidden="true"></span><span class="txt">Načítavam…</span><span class="txt-short" aria-hidden="true"></span></button>
+      <button type="button" class="btn scanner-import-btn" id="scanner-import-btn" hidden title="Načítať zásielky zo skenera (USB)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 6.5h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="15" r="2.2" fill="currentColor"/></svg>
+        <span>Zo skenera</span>
+      </button>
       <button type="button" class="btn primary add-btn" id="add-btn">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
         <span>Pridať zásielku</span>
@@ -257,6 +261,15 @@
       <p class="field-msg error" data-setup-msg role="alert"></p>
       <div class="actions"><button type="submit" class="btn primary wide">Uložiť pripojenie</button></div>
     </form>
+  </dialog>
+
+  <!-- Načítanie zo skenera (USB) -->
+  <dialog id="scanimport-dialog" class="sheet wide" aria-labelledby="scanimport-title">
+    <header class="sheet-head">
+      <h2 id="scanimport-title">Načítať zo skenera</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Zavrieť">✕</button>
+    </header>
+    <div class="si" data-si-body></div>
   </dialog>
 
   <!-- Nastavenia -->

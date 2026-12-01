@@ -7,6 +7,8 @@ import { parseImportFile } from './importer.js';
 import { recognize, normalize, formatNumber, getCustomFormats, saveCustomFormats } from './tracking.js';
 import { locate, defaultZones, displayPoint, AREA_LABELS } from './geometry.js';
 import { getConfig, saveConfig, LOCATIONS, PACKAGE_TYPES, APP_VERSION, SHELF_GROUPS, DEFAULT_PHOTO } from './config.js';
+import { serialSupported, readScanner, clearScannerIfUnchanged, OPTICON_VID } from './opn.js';
+import { planImport, assignPoints, placeText } from './scanimport.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -60,6 +62,7 @@ async function start() {
 
   renderAll();
   state.initPhoto?.();
+  initScannerImport();
   // odkaz z rozšírenia: …/regal/?q=ČÍSLO → rovno vyhľadá zásielku
   const q0 = new URLSearchParams(location.search).get('q');
   if (q0) { $('#q').value = q0; runSearch(q0); history.replaceState(null, '', location.pathname); }
@@ -847,6 +850,14 @@ async function openSettings() {
       </div>
     </section>
     <section class="set-sec">
+      <h3>Skener (príjem SPS)</h3>
+      <p>Na policiach naskenuj štítok police a potom balíky. Pri počítači pripoj skener cez USB a načítaj ich do Regálu.</p>
+      <div class="set-row">
+        ${serialSupported() ? '<button type="button" class="btn" data-s="scanner-import">Načítať zo skenera</button>' : '<span class="muted">Načítanie zo skenera funguje v Edge alebo Chrome na počítači.</span>'}
+        <a class="btn" href="stitky.html" target="_blank" rel="noopener">Štítky políc na tlač</a>
+      </div>
+    </section>
+    <section class="set-sec">
       <h3>Import a záloha</h3>
       <p>Súbor z tlačidla „Export“ starej aplikácie (JSON alebo CSV) sa pred uložením zobrazí v náhľade.</p>
       <div class="set-row">
@@ -893,6 +904,7 @@ async function openSettings() {
     if (a === 'calibrate') { d.close(); startCalibration(); }
     if (a === 'video') { d.close(); workshop.open(); }
     if (a === 'import') $('[data-import-file]').click();
+    if (a === 'scanner-import') { d.close(); openScanImport(); }
     if (a === 'export') exportBackup();
     if (a === 'fmt-add') {
       const name = $('[data-fmt-name]', box).value.trim(), pattern = $('[data-fmt-pattern]', box).value.trim();
@@ -1052,6 +1064,218 @@ function endCalibration() {
   map.setMode('view');
   $('#calib-bar').hidden = true;
   renderAll();
+}
+
+// ======================================================================= načítanie zo skenera (USB, Opticon)
+// Postup pri policiach: štítok police (REGAL-A1…) → balíky → ďalší štítok → … → pripojiť skener → Načítať.
+const SI = { plan: null, scans: null, port: null, busy: false };
+
+function initScannerImport() {
+  if (!serialSupported()) return;   // mobil / Firefox / Safari – bez prístupu k USB portom
+  const btn = $('#scanner-import-btn');
+  btn.hidden = false;
+  btn.addEventListener('click', () => openScanImport());
+  // skener pripojený k počítaču (už raz povolený) → ponuka na načítanie
+  navigator.serial.addEventListener?.('connect', (e) => {
+    if (e.target?.getInfo?.().usbVendorId !== OPTICON_VID) return;
+    if ($('#scanimport-dialog').open) return;
+    toast('Skener je pripojený.', '', { label: 'Načítať', fn: () => openScanImport(true) });
+  });
+}
+
+function siBody() { return $('[data-si-body]'); }
+
+function openScanImport(autoStart = false) {
+  const d = $('#scanimport-dialog');
+  SI.plan = null; SI.scans = null;
+  siBody().innerHTML = `
+    <ol class="si-steps">
+      <li>Pri policiach naskenuj <b>štítok police</b> (napr. A1) a potom <b>balíky</b>, ktoré na ňu dávaš. Potom ďalší štítok a jeho balíky.</li>
+      <li>Pripoj skener cez USB a klikni <b>Načítať</b>. Pri prvom použití v okne vyber <b>Opticon USB Code Reader</b>.</li>
+      <li>Skontroluj náhľad a klikni <b>Uložiť</b>. Potom Regál skener vymaže (iba ak v ňom nie sú Packeta zásielky).</li>
+    </ol>
+    <p class="si-status" data-si-status></p>
+    <div class="actions"><button type="button" class="btn primary" data-si-read>Načítať zo skenera</button>
+      <a class="btn" href="stitky.html" target="_blank" rel="noopener">Štítky políc na tlač</a></div>`;
+  $('[data-si-read]').addEventListener('click', () => siRead());
+  if (!d.open) d.showModal();
+  if (autoStart) siRead();
+}
+
+function siStatus(text, kind = '') {
+  const el = $('[data-si-status]');
+  if (!el) return;
+  el.textContent = text; el.dataset.kind = kind;
+}
+
+async function siRead() {
+  if (SI.busy) return;
+  SI.busy = true;
+  const btn = $('[data-si-read]');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await readScanner({ onStatus: (t) => siStatus(t) });
+    SI.scans = res.scans; SI.port = res.port;
+    if (res.crcOk === false) toast('Kontrolný súčet zo skenera nesedí – skontroluj kódy v náhľade.', 'error');
+    SI.plan = planImport(res.scans, { getParcel: (n) => store.getParcel(n), zones: store.getZones() });
+    siRenderPlan();
+  } catch (e) {
+    siStatus(e.message || String(e), e.kind === 'cancel' ? '' : 'error');
+  } finally {
+    SI.busy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+function siRenderPlan() {
+  const p = SI.plan;
+  const body = siBody();
+  if (!p.total) {
+    body.innerHTML = `<p class="si-empty">Skener je prázdny. Naskenuj štítok police a balíky a skús to znova.</p>
+      <div class="actions"><button type="button" class="btn" data-si-again>Načítať znova</button></div>`;
+    $('[data-si-again]', body).addEventListener('click', () => openScanImport());
+    return;
+  }
+  const groups = new Map();
+  p.items.forEach((it, i) => {
+    const k = it.key;
+    if (!groups.has(k)) groups.set(k, { title: placeText(it), list: [] });
+    groups.get(k).list.push({ it, i });
+  });
+  const statusText = (it) => it.status === 'new' ? 'nová' : it.status === 'move' ? `presun z: ${it.from}` : 'už tam je';
+  const typeSel = (it, i) => `<select data-si-type="${i}" aria-label="Obal"><option value="box"${it.package_type !== 'bag' ? ' selected' : ''}>Krabica</option><option value="bag"${it.package_type === 'bag' ? ' selected' : ''}>Sáčok</option></select>`;
+  const placeOptions = [['', 'Neukladať'], ...SHELF_ORDER.map((s) => [`shelf:${s}`, `Polica ${s}`]), ['table:', 'Pracovný stôl'], ['front:', 'Pred stolom'], ['allegro:', 'Allegro polica']];
+  const toSave = p.items.length;
+  body.innerHTML = `
+    <p class="si-summary"><b>${toSave}</b> ${toSave === 1 ? 'zásielka' : toSave < 5 ? 'zásielky' : 'zásielok'} na uloženie
+      ${p.unplaced.length ? ` · <b>${p.unplaced.length}</b> bez miesta` : ''}
+      ${p.ignored.length ? ` · <b>${p.ignored.length}</b> ${p.ignored.length === 1 ? 'kód' : 'kódov'} preskočených` : ''}</p>
+    ${p.labelsSeen === 0 && p.unplaced.length ? '<p class="si-warn">V skeneri nie je žiadny štítok police (REGAL-…). Miesto zásielkam vyber nižšie, alebo nabudúce najprv naskenuj štítok police.</p>' : ''}
+    ${[...groups.values()].map((g) => `
+      <section class="si-group">
+        <h3>${esc(g.title)} <span>${g.list.length}</span></h3>
+        <ul class="si-list">${g.list.map(({ it, i }) => `
+          <li class="${it.status}">
+            <label class="si-check"><input type="checkbox" data-si-on="${i}" checked> <span class="mono">${esc(formatNumber(it.number))}</span></label>
+            <span class="si-st">${esc(statusText(it))}${it.scans > 1 ? ` · naskenovaná ${it.scans}×${it.changedPlace ? ', platí posledné miesto' : ''}` : ''}</span>
+            ${typeSel(it, i)}
+          </li>`).join('')}</ul>
+      </section>`).join('')}
+    ${p.unplaced.length ? `
+      <section class="si-group unplaced">
+        <h3>Bez miesta <span>${p.unplaced.length}</span></h3>
+        <p class="hint">Tieto zásielky boli naskenované pred prvým štítkom police.</p>
+        <label class="field inline"><span>Kam ich dať?</span>
+          <select data-si-unplaced>${placeOptions.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></label>
+        <ul class="si-list">${p.unplaced.map((u) => `<li><span class="mono">${esc(formatNumber(u.number))}</span>${store.getParcel(u.number) ? `<span class="si-st">teraz: ${esc(locText(store.getParcel(u.number)))}</span>` : ''}</li>`).join('')}</ul>
+      </section>` : ''}
+    ${p.ignored.length ? `
+      <section class="si-group ignored">
+        <h3>Preskočené <span>${p.ignored.length}</span></h3>
+        <ul class="si-list">${p.ignored.map((x) => `<li><span class="mono">${esc(x.code)}</span><span class="si-st">${esc(x.reason)}</span></li>`).join('')}</ul>
+      </section>` : ''}
+    <p class="si-status" data-si-status></p>
+    <div class="actions split">
+      <button type="button" class="btn" data-si-again>Načítať znova</button>
+      <button type="button" class="btn primary" data-si-save>Uložiť</button>
+    </div>`;
+  const updateSaveLabel = () => {
+    const on = $$('[data-si-on]', body).filter((c) => c.checked).length;
+    const un = $('[data-si-unplaced]', body)?.value ? p.unplaced.length : 0;
+    const n = on + un;
+    const b = $('[data-si-save]', body);
+    b.textContent = n ? `Uložiť ${n} ${n === 1 ? 'zásielku' : n < 5 ? 'zásielky' : 'zásielok'}` : 'Nič na uloženie';
+    b.disabled = !n;
+  };
+  body.addEventListener('change', updateSaveLabel);
+  updateSaveLabel();
+  $('[data-si-again]', body).addEventListener('click', () => openScanImport(true));
+  $('[data-si-save]', body).addEventListener('click', () => siSave());
+}
+
+const SHELF_ORDER = Object.entries(SHELF_GROUPS).flatMap(([g, n]) => Array.from({ length: n }, (_, i) => `${g}${i + 1}`));
+
+async function siSave() {
+  const body = siBody();
+  const p = SI.plan;
+  const saveBtn = $('[data-si-save]', body);
+  saveBtn.disabled = true;
+  const zones = store.getZones();
+  // vybrané zásielky + zásielky bez miesta, ak im používateľ miesto zvolil
+  const chosen = p.items
+    .map((it, i) => ({ ...it, on: $(`[data-si-on="${i}"]`, body)?.checked, package_type: $(`[data-si-type="${i}"]`, body)?.value || it.package_type }))
+    .filter((it) => it.on);
+  const unVal = $('[data-si-unplaced]', body)?.value || '';
+  if (unVal) {
+    const [location, sector] = unVal.split(':');
+    for (const u of p.unplaced) {
+      const ex = store.getParcel(u.number);
+      chosen.push({ number: u.number, location, sector: sector || null, package_type: ex?.package_type || 'box', note: ex?.note || '' });
+    }
+  }
+  const existing = { table: 0, front: 0 };
+  for (const x of store.allParcels()) if (x.location in existing) existing[x.location]++;
+  const placed = assignPoints(chosen, zones, existing);
+  let saved = 0;
+  try {
+    for (const it of placed) {
+      const ex = store.getParcel(it.number);
+      // zásielka už leží na stole/pred stolom a ostáva tam → bod nemeníme
+      const keepPoint = ex && ex.location === it.location && (it.location === 'table' || it.location === 'front');
+      await store.saveParcel({
+        tracking_number: it.number,
+        location: it.location,
+        sector: it.location === 'shelf' ? it.sector : null,
+        x: keepPoint ? ex.x : it.x,
+        y: keepPoint ? ex.y : it.y,
+        package_type: it.package_type || 'box',
+        note: ex?.note || it.note || '',
+      });
+      saved++;
+    }
+  } catch (e) {
+    siStatus(`Uloženie zlyhalo po ${saved} zásielkach: ${e.message}. Skener nemažem.`, 'error');
+    saveBtn.disabled = false;
+    return;
+  }
+  renderAll();
+  toast(`Uložené zo skenera: ${saved}`);
+
+  // mazať skener iba ak je v ňom presne to, čo Regál spracoval
+  const allSaved = chosen.length === p.items.length + p.unplaced.length && chosen.length === saved;
+  const reasons = [];
+  if (p.packetaCount) reasons.push('sú v ňom Packeta zásielky – spracuj ich v Packete');
+  else if (p.ignored.length) reasons.push('sú v ňom kódy, ktoré Regál nepozná');
+  if (!allSaved) reasons.push('niektoré zásielky si neuložil');
+  const finish = (html) => {
+    body.innerHTML = `${html}<div class="actions"><button type="button" class="btn primary" data-close-si>Hotovo</button></div>`;
+    $('[data-close-si]', body).addEventListener('click', () => $('#scanimport-dialog').close());
+  };
+  if (reasons.length) {
+    finish(`<p class="si-ok">Uložené: <b>${saved}</b> ✓</p><p class="si-warn">Skener som <b>nevymazal</b>: ${esc(reasons.join(' a '))}.</p>`);
+    if (!p.packetaCount) {
+      body.querySelector('.actions').insertAdjacentHTML('afterbegin', '<button type="button" class="btn" data-si-force>Vymazať skener aj tak</button>');
+      $('[data-si-force]', body).addEventListener('click', async (e) => {
+        if (!confirm('Naozaj vymazať všetky kódy v skeneri? Nedá sa to vrátiť.')) return;
+        e.currentTarget.disabled = true;
+        await siClear(finish, saved);
+      });
+    }
+    return;
+  }
+  finish(`<p class="si-ok">Uložené: <b>${saved}</b> ✓</p><p class="si-status" data-si-status>Mažem skener…</p>`);
+  await siClear(finish, saved);
+}
+
+async function siClear(finish, saved) {
+  try {
+    const r = await clearScannerIfUnchanged(SI.port, SI.scans, { onStatus: (t) => siStatus(t) });
+    finish(r.cleared
+      ? `<p class="si-ok">Uložené: <b>${saved}</b> ✓</p><p class="si-ok">Skener je vymazaný ✓ – môžeš ho odpojiť.</p>`
+      : `<p class="si-ok">Uložené: <b>${saved}</b> ✓</p><p class="si-warn">Skener som nevymazal: ${esc(r.reason)}</p>`);
+  } catch (e) {
+    finish(`<p class="si-ok">Uložené: <b>${saved}</b> ✓</p><p class="si-warn">Skener sa nepodarilo vymazať: ${esc(e.message)} Zásielky sú v Regáli uložené.</p>`);
+  }
 }
 
 // ======================================================================= inštalácia na plochu

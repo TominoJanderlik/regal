@@ -644,3 +644,32 @@ dialog::backdrop { background: rgba(10, 16, 32, .55); }
 .quick .allegro-btn { background: var(--c-allegro) !important; border-color: var(--c-allegro) !important; color: #fff !important; }
 .qb-note { height: 40px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; padding: 0 12px; }
 .qb-note::placeholder { color: #AEB7CB; }
+
+/* ---------- načítanie zo skenera ---------- */
+.scanner-import-btn { min-height: 46px; background: transparent; color: #fff; border-color: rgba(255,255,255,.35); }
+.scanner-import-btn:hover { border-color: #fff; }
+.scanner-import-btn svg { color: var(--signal); }
+@media (max-width: 899px) { .scanner-import-btn { display: none !important; } }
+.si { display: grid; gap: 12px; padding-bottom: 4px; }
+.si-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.si-status { min-height: 1.4em; margin: 0; font-weight: 600; color: var(--ink-2); }
+.si-status[data-kind="error"] { color: var(--danger); }
+.si-summary { margin: 0; font-size: 1.05rem; }
+.si-empty { margin: 0; font-size: 1.05rem; }
+.si-ok { margin: 0; color: var(--ok); font-size: 1.05rem; font-weight: 600; }
+.si-warn { margin: 0; color: var(--warn); font-weight: 600; }
+.si-group { border-radius: 12px; background: var(--paper); padding: 10px 12px; }
+.si-group h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 1.1rem; }
+.si-group h3 span { font: 700 .85rem var(--f-body); background: var(--ink); color: var(--paper); border-radius: 10px; padding: 1px 8px; }
+.si-group.unplaced { background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
+.si-group.ignored { background: var(--card); border: 1.5px dashed var(--line); }
+.si-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.si-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--card); }
+.si-group.ignored .si-list li, .si-group.unplaced .si-list li { grid-template-columns: minmax(0, 1fr) auto; }
+.si-list li.move .si-st { color: var(--action); font-weight: 600; }
+.si-list li.same .si-st { color: var(--ink-3); }
+.si-list .mono { font: 700 1.02rem var(--f-sign); letter-spacing: .03em; }
+.si-st { font-size: .88rem; color: var(--ink-2); }
+.si-list select { height: 32px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--paper); padding: 0 6px; }
+.si-check { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.si-check input { width: 18px; height: 18px; accent-color: var(--action); }
