@@ -127,7 +127,7 @@
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const isTextInput = (i) => i.tagName === 'TEXTAREA' || (i.tagName === 'INPUT' && !/^(hidden|checkbox|radio|submit|button|password|file|image|reset)$/i.test(i.type));
   const btnText = (b) => (text(b) || b.value || '').replace(/\s+/g, ' ');
-  const onSubmitPage = () => /submit-shipment/i.test(location.pathname) || document.documentElement.dataset.regalPodanie === '1';
+  const onSubmitPage = () => /submit-shipment|accept-shipment/i.test(location.pathname) || document.documentElement.dataset.regalPodanie === '1' || document.documentElement.dataset.regalPrijemTest === '1';
 
   /** Tlačidlá stránky podľa textu (bez ľavého menu a bez nášho okienka). */
   function findButtons(re) {
