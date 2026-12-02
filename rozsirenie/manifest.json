@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Regál – kde je zásielka",
   "short_name": "Regál",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Na Balíkove ukáže, kde je zásielka uložená, pamätá si PIN-y, vypočíta výdavok z hotovosti a vpíše čísla naskenované mobilom pri podaní.",
   "icons": {
     "16": "icons/icon-16.png",

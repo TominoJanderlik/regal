@@ -1,7 +1,7 @@
 REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
 =================================================================
 
-Čo robí (verzia 1.6.0)
+Čo robí (verzia 1.6.1)
   • Výdaj zákazníkovi: po zadaní PIN ukáže vpravo dole, kde je zásielka uložená
     (sektor / stôl / pred stolom / Allegro), malú mapu, obal a poznámku.
     Pri balíkoch na stole a pred stolom ukáže veľké číslo, ktoré je napísané na balíku

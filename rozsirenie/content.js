@@ -127,6 +127,8 @@
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const isTextInput = (i) => i.tagName === 'TEXTAREA' || (i.tagName === 'INPUT' && !/^(hidden|checkbox|radio|submit|button|password|file|image|reset)$/i.test(i.type));
   const btnText = (b) => (text(b) || b.value || '').replace(/\s+/g, ' ');
+  // stránky, kde okienko nehľadá miesto zásielky (príjem, sklad – je tam veľa čísel naraz)
+  const noLookupPage = () => onSubmitPage() || /shipment-inventory/i.test(location.pathname);
   const onSubmitPage = () => /submit-shipment|accept-shipment/i.test(location.pathname) || document.documentElement.dataset.regalPodanie === '1' || document.documentElement.dataset.regalPrijemTest === '1';
 
   /** Tlačidlá stránky podľa textu (bez ľavého menu a bez nášho okienka). */
@@ -775,7 +777,7 @@
   const check = () => {
     clearTimeout(t);
     t = setTimeout(() => {
-      if (onSubmitPage()) return;
+      if (noLookupPage()) return;
       const n = findNumber();
       if (n) lookup(n);
       updateCash();
@@ -787,6 +789,11 @@
   let goneSince = 0;
   setInterval(() => {
     if (document.visibilityState !== 'visible' || onSubmitPage()) return;
+    if (noLookupPage()) {
+      // na stránke skladu neukazujeme zásielku z predchádzajúcej stránky
+      if (current && !(state && (state.released || state.awaitRelease))) { current = null; state = null; cash = null; card.classList.add('mini'); render(); }
+      return;
+    }
     const n = findNumber();
     if (n) { goneSince = 0; lookup(n); updateCash(); return; }
     // číslo zo stránky zmizlo (napr. po potvrdení doručenia) → okienko späť do pruhu „čakám“
