@@ -8,6 +8,9 @@
   const NUM_RE = /\bSK[0-9A-Z]{12,24}\b/;
   const DATE_RE = /(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/;
   const GAP_MIN = 3;                                           // medzera medzi skupinami (minúty)
+  const COURIER_KEY = /courier|kurier|kuri[eé]r|driver|vodic/i;
+  let names = {};                                              // číslo kuriéra → meno, ktoré si zadal (len v tomto počítači)
+  chrome.storage.local.get('courierNames').then((r) => { names = r.courierNames || {}; dirty = true; }).catch(() => {});
   const PERSONAL = /name|meno|adres|address|street|ulica|city|mesto|zip|psc|phone|tel|mail|note|pozn|recipient|prijemc|sender|odosiel|contact|kontakt|iban|account/i;
   const text = (el) => (el?.innerText ?? el?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,14 +95,21 @@
         if (code) score.set(k, (score.get(k) || 0) + 1);
       }
     }
-    const field = [...score.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-    const courierOf = new Map();
+    let field = [...score.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    // inak pole s kuriérom podľa názvu (na Balíkove „tourCourier“ = číslo kuriéra)
+    if (!field && parcelObj.size) {
+      const byName = new Map();
+      for (const o of parcelObj.values()) for (const [k, v] of flat(o)) if (COURIER_KEY.test(k) && v != null && v !== '' && typeof v !== 'boolean') byName.set(k, (byName.get(k) || 0) + 1);
+      field = [...byName.entries()].filter(([, c]) => c >= parcelObj.size / 2).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    }
+    const courierOf = new Map();     // číslo zásielky → { key, label }
     if (field) {
       for (const [n, o] of parcelObj) {
         const v = flat(o).find(([k]) => k === field)?.[1];
-        const s = String(v ?? '');
-        const code = KNOWN.test(s) ? s.match(KNOWN)[1].toUpperCase() : courierIds.get(s);
-        if (code) courierOf.set(n, code);
+        if (v == null || v === '') continue;
+        const s = String(v);
+        const code = KNOWN.test(s) ? s.match(KNOWN)[1].toUpperCase() : courierIds.get(s) || names[s] || null;
+        courierOf.set(n, { key: s, label: code || `kuriér č. ${s}`, named: Boolean(code) });
       }
     }
     return { parcelObj, courierIds, field, courierOf, sources };
@@ -124,8 +134,16 @@
     lines.push(`Riadky v tabuľke: ${list.length} · zachytené odpovede servera: ${responses.length}`);
     lines.push(`Adresy: ${[...new Set(responses.map((r) => pathOf(r.url)))].slice(0, 15).join(', ') || '—'}`);
     lines.push(`Zásielky nájdené v údajoch: ${a.parcelObj.size}/${list.length}${a.sources.size ? ` (z ${[...a.sources].join(', ')})` : ''}`);
-    lines.push(`Kuriér: ${a.field ? `nájdený v poli „${a.field}“ (${[...a.courierOf.values()].join(', ')})` : 'nenájdený'}`);
+    lines.push(`Kuriér: ${a.field ? `nájdený v poli „${a.field}“ (${[...new Set([...a.courierOf.values()].map((c) => `${c.key}=${c.label}`))].join(', ')})` : 'nenájdený'}`);
     lines.push(`Id kuriérov zo zoznamu: ${a.courierIds.size ? [...new Set(a.courierIds.values())].join(', ') : '—'}`);
+    for (const r of responses) {
+      walk(r.data, (x) => {
+        const vals = Object.values(x).filter((v) => typeof v === 'string' || typeof v === 'number');
+        if (vals.some((v) => KNOWN.test(String(v))) && lines.length < 200) {
+          lines.push(`Kuriér v ${pathOf(r.url)}: ${flat(x).map(([k, v]) => `${k}=${PERSONAL.test(k) && !/code|kod/i.test(k) ? '•••' : String(v).slice(0, 30)}`).join(', ')}`);
+        }
+      });
+    }
     const o = a.parcelObj.values().next().value;
     if (o) {
       lines.push('Polia zásielky (ukážka, osobné údaje skryté):');
@@ -158,6 +176,7 @@
     .note { font-size: 12.5px; color: #4B5670; line-height: 1.4; }
     .ok { color: #17845F; font-weight: 600; } .warn { color: #9A5B00; font-weight: 600; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .link { cursor: pointer; font-size: 12px; color: #1F4FD8; font-weight: 600; text-decoration: underline; }
   </style>
   <div class="card">
     <div class="head" data-toggle><b>Regál</b><span>príjem od kuriéra</span><span data-sum style="flex:0"></span></div>
@@ -170,6 +189,8 @@
 
   let dirty = true, lastKey = '', last = { list: [], a: null };
   const COLORS = { JUDINY: '#1F4FD8', JANGAM: '#17845F', KURTN7: '#B0570B' };
+  const PALETTE = ['#7B3FCF', '#C62F2F', '#0E7C86', '#9A5B00'];
+  const colorOf = (c, i) => COLORS[c?.label] || PALETTE[i % PALETTE.length];
 
   function tick(force = false) {
     if (!onPage()) { if (host.isConnected) host.remove(); return; }
@@ -180,10 +201,11 @@
     dirty = false; lastKey = key; last = { list, a };
     if (!host.isConnected) document.documentElement.append(host);
     // farebné označenie riadkov podľa kuriéra
+    const keys = [...new Set([...a.courierOf.values()].map((c) => c.key))];
     for (const r of list) {
       const c = a.courierOf.get(r.number);
-      r.row.style.boxShadow = c ? `inset 5px 0 0 ${COLORS[c] || '#7B849A'}` : '';
-      r.row.title = c ? `Kuriér: ${c}` : '';
+      r.row.style.boxShadow = c ? `inset 5px 0 0 ${colorOf(c, keys.indexOf(c.key))}` : '';
+      r.row.title = c ? `Kuriér: ${c.label}` : '';
     }
     const checked = list.filter((r) => r.checkbox.checked).length;
     sum.textContent = list.length ? `zaškrtnuté ${checked} z ${list.length}` : '';
@@ -191,9 +213,18 @@
     let groups = [];
     if (a.field && a.courierOf.size) {
       const by = new Map();
-      for (const r of list) { const c = a.courierOf.get(r.number) || 'neznámy'; if (!by.has(c)) by.set(c, []); by.get(c).push(r); }
-      groups = [...by.entries()].map(([c, items]) => ({ label: `<b style="color:${COLORS[c] || '#16203A'}">${esc(c)}</b>`, items }));
-      groupsHtml = `<div class="note ok">Kuriér je v údajoch Balíkova ✓ – riadky sú farebne označené.</div>`;
+      for (const r of list) {
+        const c = a.courierOf.get(r.number) || { key: '?', label: 'neznámy', named: true };
+        if (!by.has(c.key)) by.set(c.key, { c, items: [] });
+        by.get(c.key).items.push(r);
+      }
+      groups = [...by.values()].map(({ c, items }) => ({
+        label: `<b style="color:${colorOf(c, keys.indexOf(c.key))}">${esc(c.label)}</b>${c.key !== '?' ? ` <span class="link" data-name="${esc(c.key)}" title="Zadať / zmeniť meno kuriéra">${c.named ? 'zmeniť' : 'pomenovať'}</span>` : ''}`,
+        items,
+      }));
+      const unnamed = [...a.courierOf.values()].some((c) => !c.named);
+      groupsHtml = `<div class="note ok">Kuriér je v údajoch Balíkova ✓ – riadky sú farebne označené.</div>
+        ${unnamed ? '<div class="note">Pri čísle kuriéra klikni <b>pomenovať</b> a napíš meno (napr. JUDINY) – zapamätá sa. Alebo klikni Prijať → Zrušiť, rozšírenie si mená skúsi zistiť zo zoznamu kuriérov.</div>' : ''}`;
     } else {
       groups = timeGroups(list).map((g) => ({ label: `<b>${hm(g.from)}${g.to !== g.from ? `–${hm(g.to)}` : ''}</b>`, items: g.items }));
       groupsHtml = `<div class="note">${responses.length ? 'Kuriér v zachytených údajoch Balíkova zatiaľ nie je' : 'Zatiaľ som nezachytil údaje zo servera'} – skupiny sú podľa času (medzera viac ako ${GAP_MIN} min = iný kuriér).</div>`;
@@ -204,6 +235,15 @@
         <span class="btn primary" data-check="${i}">Zaškrtnúť</span><span class="btn" data-uncheck="${i}">Zrušiť</span></div>`).join('') || '<div class="note">V zozname nie sú žiadne zásielky.</div>'}
       <div class="note">Potom klikni <b>Prijať</b>, vyber kuriéra a zadaj jeho heslo.</div>
       <div class="row"><span class="btn" data-copy>Skopírovať správu pre Clauda</span></div>`;
+    body.querySelectorAll('[data-name]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.name;
+      const v = prompt(`Ako sa volá kuriér č. ${id}? (napr. JUDINY, JANGAM, KURTN7)`, names[id] || '');
+      if (v == null) return;
+      const n = v.trim().toUpperCase().slice(0, 20);
+      if (n) names[id] = n; else delete names[id];
+      chrome.storage.local.set({ courierNames: names }).catch(() => {});
+      tick(true);
+    }));
     body.querySelectorAll('[data-check]').forEach((b) => b.addEventListener('click', () => setGroup(groups[+b.dataset.check], true)));
     body.querySelectorAll('[data-uncheck]').forEach((b) => b.addEventListener('click', () => setGroup(groups[+b.dataset.uncheck], false)));
     body.querySelector('[data-copy]').addEventListener('click', async (e) => {
