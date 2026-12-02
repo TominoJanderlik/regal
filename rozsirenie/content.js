@@ -433,8 +433,9 @@
       s += `<text x="${cx * W}" y="${cy * H + 3.5}" font-size="10" font-weight="700" text-anchor="middle" fill="#4A3826">${sec.sector}</text>`;
     }
     if ((p.location === 'table' || p.location === 'front') && p.x != null) {
-      s += `<circle cx="${p.x * W}" cy="${p.y * H}" r="${p.slot ? 10 : 7}" fill="#FFC21A" stroke="#16203A" stroke-width="2.5"/>`;
-      if (p.slot) s += `<text x="${p.x * W}" y="${p.y * H + 4}" font-size="11" font-weight="800" text-anchor="middle" fill="#16203A">${p.slot}</text>`;
+      const ink = p.slot ? (p.location === 'front' ? '#1F4FD8' : '#111') : '#FFC21A';
+      s += `<circle cx="${p.x * W}" cy="${p.y * H}" r="${p.slot ? 10 : 7}" fill="${ink}" stroke="${p.slot ? '#FFC21A' : '#16203A'}" stroke-width="2.5"/>`;
+      if (p.slot) s += `<text x="${p.x * W}" y="${p.y * H + 4}" font-size="11" font-weight="800" text-anchor="middle" fill="#fff">${p.slot}</text>`;
     }
     return `<svg class="map" viewBox="0 0 ${W} ${H}" aria-label="Mapa uloženia">${s}</svg>`;
   }
@@ -521,10 +522,11 @@
       return;
     }
     const big = p.location === 'shelf' ? p.sector : p.location === 'allegro' ? 'Allegro' : p.slot ? String(p.slot) : p.location === 'table' ? 'Stôl' : 'Pred stolom';
-    const whereTxt = p.slot && (p.location === 'table' || p.location === 'front') ? `${p.location === 'table' ? 'Pracovný stôl' : 'Pred stolom'} · číslo na balíku` : (LOC[p.location] || '');
+    const whereTxt = p.slot && (p.location === 'table' || p.location === 'front') ? (p.location === 'table' ? 'Pracovný stôl · čierne číslo na balíku' : 'Pred stolom · modré číslo na balíku') : (LOC[p.location] || '');
+    const bigStyle = p.slot && p.location === 'front' ? ' style="color:#1F4FD8"' : '';
     const relLabel = state.watching ? 'Čakám na potvrdenie…' : state.awaitRelease ? 'Vydaná? Odstrániť z Regálu' : 'Vydaná – odstrániť';
     body.innerHTML = `
-      <div class="place${p.location === 'allegro' ? ' allegro' : ''}"><span class="big">${esc(big)}</span><span class="where">${esc(whereTxt)}</span></div>
+      <div class="place${p.location === 'allegro' ? ' allegro' : ''}"><span class="big"${bigStyle}>${esc(big)}</span><span class="where">${esc(whereTxt)}</span></div>
       ${cashHtml()}
       ${miniMap(state.zones, p)}
       <div class="meta">${p.package_type === 'bag' ? 'Sáčok' : 'Krabica'}${p.created_at ? ` · uložená ${new Date(p.created_at).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}</div>

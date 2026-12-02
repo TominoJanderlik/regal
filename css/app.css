@@ -676,7 +676,9 @@ dialog::backdrop { background: rgba(10, 16, 32, .55); }
 
 
 /* ---------- číslo na stole / pred stolom ---------- */
-.toast[data-kind="slot"] { background: var(--signal); color: var(--ink); font-size: 1.35rem; font-weight: 800; justify-content: center; }
+.toast[data-kind^="slot"] { font-size: 1.35rem; font-weight: 800; justify-content: center; color: #fff; border: 3px solid var(--signal); }
+.toast[data-kind="slot-table"] { background: #111; }
+.toast[data-kind="slot-front"] { background: #1F4FD8; }
 .si-write { border-radius: 12px; background: #FFF3CC; border: 2px solid var(--signal); padding: 10px 12px; }
 .si-write ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .si-write li { display: flex; align-items: center; gap: 10px; }
@@ -692,3 +694,11 @@ dialog::backdrop { background: rgba(10, 16, 32, .55); }
 label.radio { display: flex; align-items: center; gap: 8px; }
 .nb-list li.nb-sep { display: block; background: transparent; font-size: .88rem; font-weight: 700; color: var(--ink-2); padding: 8px 2px 2px; }
 .si-todo { margin: 0; color: var(--ink-2); font-weight: 600; }
+
+/* stôl = čierna fixka, pred stolom = modrá */
+.si-slot.table { background: #111; color: #fff; }
+.si-slot.front { background: #1F4FD8; color: #fff; }
+.tag.slot-table { color: #111; }
+.tag.slot-front { color: #1F4FD8; }
+.res-place.slot-front .big { color: #1F4FD8; }
+.res-place.slot-table .big { color: #111; }

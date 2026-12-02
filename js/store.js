@@ -131,10 +131,10 @@ function cleanRow(p) {
 
 // ------------------------------------------------------------------ poradové čísla na stole / pred stolom
 const isFloor = (loc) => loc === 'table' || loc === 'front';
-/** Najnižšie voľné číslo (spoločné pre stôl aj pred stolom). taken = čísla rezervované navyše (napr. v dávke). */
-export function nextSlot(exceptNumber = null, taken = []) {
+/** Najnižšie voľné číslo na mieste loc (stôl a pred stolom majú každý vlastné poradie). taken = čísla rezervované navyše (napr. v dávke). */
+export function nextSlot(loc, exceptNumber = null, taken = []) {
   const used = new Set(taken);
-  for (const p of parcels.values()) if (p.slot && p.tracking_number !== exceptNumber) used.add(p.slot);
+  for (const p of parcels.values()) if (p.slot && p.location === loc && p.tracking_number !== exceptNumber) used.add(p.slot);
   let n = 1;
   while (used.has(n)) n++;
   return n;
@@ -143,12 +143,12 @@ export function nextSlot(exceptNumber = null, taken = []) {
 let slotMode = 'later';
 export function setSlotMode(m) { slotMode = m === 'now' ? 'now' : 'later'; }
 export const getSlotMode = () => slotMode;
-/** Číslo pre zásielku, ktorá sa ukladá na miesto loc: na stole/pred stolom ostáva, nová dostane ďalšie voľné (iba v režime „hneď“). */
+/** Číslo pre zásielku, ktorá sa ukladá na miesto loc: na tom istom mieste ostáva, inak ďalšie voľné (iba v režime „hneď“). */
 export function slotFor(number, loc, taken = []) {
   if (!isFloor(loc)) return null;
   const ex = parcels.get(number);
-  if (ex && isFloor(ex.location)) return ex.slot ?? null;    // už leží na stole / pred stolom → číslo sa nemení
-  return slotMode === 'now' ? nextSlot(number, taken) : null;
+  if (ex && ex.location === loc) return ex.slot ?? null;    // ostáva na tom istom mieste → číslo sa nemení
+  return slotMode === 'now' ? nextSlot(loc, number, taken) : null;
 }
 
 /** Uloží (pridá/upraví) zásielku lokálne a zaradí ju na odoslanie. */
