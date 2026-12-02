@@ -133,7 +133,8 @@
 
     <aside class="side" aria-label="Zoznam zásielok">
       <div class="side-head">
-        <h2>Uložené zásielky</h2>
+        <div class="side-title"><h2>Uložené zásielky</h2>
+          <button type="button" class="btn small numbering-btn" id="numbering-btn" hidden title="Prideliť čísla balíkom na stole a pred stolom">Očíslovať stôl <b data-nb-count>0</b></button></div>
         <div class="filters" role="group" aria-label="Filtrovať podľa miesta" id="filters"></div>
       </div>
       <ul id="list" class="plist"></ul>
@@ -264,6 +265,15 @@
       <p class="field-msg error" data-setup-msg role="alert"></p>
       <div class="actions"><button type="submit" class="btn primary wide">Uložiť pripojenie</button></div>
     </form>
+  </dialog>
+
+  <!-- Očíslovanie balíkov na stole / pred stolom -->
+  <dialog id="numbering-dialog" class="sheet wide" aria-labelledby="numbering-title">
+    <header class="sheet-head">
+      <h2 id="numbering-title">Očíslovať stôl</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Zavrieť">✕</button>
+    </header>
+    <div class="si" data-nb-body></div>
   </dialog>
 
   <!-- Načítanie zo skenera (USB) -->

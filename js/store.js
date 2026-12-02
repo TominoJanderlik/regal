@@ -139,12 +139,16 @@ export function nextSlot(exceptNumber = null, taken = []) {
   while (used.has(n)) n++;
   return n;
 }
-/** Číslo pre zásielku, ktorá sa ukladá na miesto loc: na stole/pred stolom ostáva, nová dostane ďalšie voľné. */
+// 'later' = čísla sa prideľujú naraz tlačidlom „Očíslovať stôl“; 'now' = hneď pri ukladaní
+let slotMode = 'later';
+export function setSlotMode(m) { slotMode = m === 'now' ? 'now' : 'later'; }
+export const getSlotMode = () => slotMode;
+/** Číslo pre zásielku, ktorá sa ukladá na miesto loc: na stole/pred stolom ostáva, nová dostane ďalšie voľné (iba v režime „hneď“). */
 export function slotFor(number, loc, taken = []) {
   if (!isFloor(loc)) return null;
   const ex = parcels.get(number);
   if (ex && isFloor(ex.location)) return ex.slot ?? null;    // už leží na stole / pred stolom → číslo sa nemení
-  return nextSlot(number, taken);
+  return slotMode === 'now' ? nextSlot(number, taken) : null;
 }
 
 /** Uloží (pridá/upraví) zásielku lokálne a zaradí ju na odoslanie. */

@@ -681,3 +681,14 @@ dialog::backdrop { background: rgba(10, 16, 32, .55); }
 .si-write ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .si-write li { display: flex; align-items: center; gap: 10px; }
 .si-slot { min-width: 2.2em; text-align: center; font: 800 1.3rem var(--f-sign); background: var(--ink); color: var(--signal); border-radius: 8px; padding: 1px 6px; }
+
+/* ---------- Očíslovať stôl ---------- */
+.side-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.numbering-btn { background: var(--signal); border-color: var(--signal); color: var(--ink); font-weight: 700; }
+.numbering-btn b { margin-left: 4px; background: var(--ink); color: var(--signal); border-radius: 8px; padding: 0 6px; }
+.nb-list li { grid-template-columns: minmax(0, 1fr) auto; }
+.nb-list .si-check .si-slot { min-width: 2em; }
+.mono b, .si-write .mono b { color: var(--action); }
+label.radio { display: flex; align-items: center; gap: 8px; }
+.nb-list li.nb-sep { display: block; background: transparent; font-size: .88rem; font-weight: 700; color: var(--ink-2); padding: 8px 2px 2px; }
+.si-todo { margin: 0; color: var(--ink-2); font-weight: 600; }
