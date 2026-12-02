@@ -1,7 +1,7 @@
 REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
 =================================================================
 
-Čo robí (verzia 1.5.2)
+Čo robí (verzia 1.6.0)
   • Výdaj zákazníkovi: po zadaní PIN ukáže vpravo dole, kde je zásielka uložená
     (sektor / stôl / pred stolom / Allegro), malú mapu, obal a poznámku.
     Pri balíkoch na stole a pred stolom ukáže veľké číslo, ktoré je napísané na balíku
@@ -12,10 +12,16 @@ REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
     zákazník (70 / 80 / 100 / 200 € alebo iná), vypočíta, koľko vydať.
   • Po „Potvrdenie doručenia“: keď Balíkovo vydanie potvrdí, zásielku sám odstráni
     z Regálu (tlačidlo Späť ju vráti). Pri chybe Balíkova nič neodstráni.
-  • Pamäť PIN-ov: každý zadaný PIN si zapamätá na 7 dní (iba v tomto počítači).
+  • Pamäť PIN-ov: každý zadaný PIN si zapamätá (iba v tomto počítači).
     Keď sa preklikneš alebo stránka spadne, ukáže „Nedokončený výdaj“ – Pokračovať
     vpíše PIN znova, Nevydané upozornenie skryje. Všetky PIN-y sú aj pod
     „Posledné PIN-y“ v okienku a v ikone Regál.
+  • Pondelková kontrola PIN-ov: každý pondelok ráno okienko pripomenie „Otvoriť
+    sklad“. Na stránke „Aktuálny stav skladu“ porovná zásielky, pri ktorých si
+    zadal PIN, so skladom SPS a ukáže tie, ktoré tam ešte sú (nezabudol si
+    odkliknúť vydanie?): „Dokončiť výdaj“ alebo „Nevydaná, ostáva“. Po „Hotovo“
+    zmaže PIN-y staršie ako 7 dní (bez kontroly najneskôr po 3 týždňoch).
+    Kedykoľvek aj ručne: Posledné PIN-y → „Skontrolovať so skladom“.
   • Príjem od kuriéra: dole v strede panel – balíky zoskupené podľa kuriéra (číslo
     kuriéra posiela Balíkovo v údajoch, v tabuľke ho neukazuje). Kuriéra raz
     pomenuješ („pomenovať“, napr. KURTN7). Pri skupine je počet a „Zaškrtnúť“.

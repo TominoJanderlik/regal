@@ -80,7 +80,7 @@ const fmtNum = (n) => (/^SK\d[0-9A-Z]{15}$/.test(n) ? `${n.slice(0, 6)} ${n.slic
 const escH = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function renderPins() {
   const { pins = [] } = await chrome.storage.local.get('pins');
-  const list = pins.filter((x) => x?.pin && Date.now() - x.at < 7 * 864e5);
+  const list = pins.filter((x) => x?.pin && Date.now() - x.at < 21 * 864e5);
   const box = $('#pins');
   if (!list.length) { box.innerHTML = '<p>Zatiaľ žiadne.</p>'; return; }
   const onBalikovo = /^https:\/\/ps\.sps-sro\.sk\//.test(tab?.url || '');

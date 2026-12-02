@@ -261,7 +261,7 @@
   }
 
   // ---------------------------------------------------------------- pamäť PIN-ov (iba v tomto počítači, 7 dní)
-  const PIN_DAYS = 7, PIN_MAX_AGE = PIN_DAYS * 864e5;
+  const PIN_DAYS = 7, PIN_MAX_AGE = 21 * 864e5;   // bežne sa mažú pri pondelkovej kontrole (staršie ako 7 dní), najneskôr po 3 týždňoch
   let pinList = [];
   let pinCtx = null;          // posledný zadaný PIN – čaká, kým sa ukáže číslo zásielky
   let view = null;            // 'history' = zoznam PIN-ov v okienku
@@ -312,6 +312,79 @@
     sessionStorage.setItem('regal-resume-pin', JSON.stringify({ pin, at: Date.now() }));
     location.href = `${location.origin}/shipment-delivery`;
   }
+  // ---------------------------------------------------------------- pondelková kontrola PIN-ov (so skladom SPS)
+  // Každý pondelok ráno: zásielky, pri ktorých si zadal PIN a ktoré sú ešte v „Aktuálny stav skladu“,
+  // ukáže na kontrolu (nezabudol si odkliknúť vydanie?). Po kontrole zmaže PIN-y staršie ako 7 dní.
+  let pinCheck = { lastDone: 0 };
+  let checkRun = null;           // { since, manual, result }
+  // ručná kontrola prežije aj načítanie stránky skladu (otvorené cez menu)
+  try { const m = Number(sessionStorage.getItem('regal-check-manual') || 0); if (m && Date.now() - m < 120000) checkRun = { manual: true }; } catch { /* nevadí */ }
+  const recentJson = [];         // posledné JSON odpovede stránky (od sondy)
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || !e.data?.__regalSonda) return;
+    recentJson.push({ at: Date.now(), data: e.data.data });
+    if (recentJson.length > 15) recentJson.shift();
+  });
+  function lastMondayMorning() {
+    const d = new Date();
+    d.setHours(5, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    if (d.getTime() > Date.now()) d.setDate(d.getDate() - 7);
+    return d.getTime();
+  }
+  const checkCandidates = () => pinList.filter((x) => x.number && x.status !== 'dismissed');
+  const checkDue = () => pinCheck.lastDone < lastMondayMorning() && checkCandidates().length > 0;
+  async function loadCheck() { try { pinCheck = (await chrome.storage.local.get('pinCheck')).pinCheck || { lastDone: 0 }; } catch { /* nevadí */ } }
+  async function finishCheck(keepNumbers = []) {
+    pinCheck = { lastDone: Date.now() };
+    try { await chrome.storage.local.set({ pinCheck }); } catch { /* nevadí */ }
+    const keep = new Set(keepNumbers);
+    const l = await loadPins();
+    await savePins(l.filter((x) => Date.now() - x.at < PIN_DAYS * 864e5 || keep.has(x.number)));
+  }
+  const STOCK_TITLE = /^aktu[aá]lny\s+stav\s+skladu$/i;
+  function isStockPage() {
+    if (/stock|inventory|warehouse|sklad/i.test(location.pathname)) return true;
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, h5, h6, span, div, p')) {
+      if (el.childElementCount || !STOCK_TITLE.test(text(el))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.left > 240 && !el.closest('nav, aside, #regal-panel-host')) return true;   // nadpis stránky, nie položka v menu
+    }
+    return false;
+  }
+  function openStockPage() {
+    const el = [...document.querySelectorAll('a, button, li, span, div, [role="button"]')]
+      .find((x) => !x.closest('#regal-panel-host') && STOCK_TITLE.test(text(x)) && visible(x) && x.getBoundingClientRect().left < 240);
+    if (!el) return false;
+    (el.closest('a, button, [role="button"], li') || el).click();
+    return true;
+  }
+  function walkVals(v, fn, d = 0) {
+    if (d > 9 || v == null) return;
+    if (typeof v === 'string') { fn(v); return; }
+    if (Array.isArray(v)) { v.forEach((x) => walkVals(x, fn, d + 1)); return; }
+    if (typeof v === 'object') for (const x of Object.values(v)) walkVals(x, fn, d + 1);
+  }
+  /** Zásielky, ktoré sú v sklade SPS (z tabuľky na stránke aj z údajov, ktoré si stránka načítala). */
+  function stockNumbers(since) {
+    const set = new Set(scanNumbers().map((x) => x.number));
+    for (const r of recentJson) if (r.at >= since) walkVals(r.data, (v) => { const n = normalize(v); if (isParcel(n)) set.add(n); });
+    return set;
+  }
+  function maybeRunCheck() {
+    if (!isTop || current || !(checkDue() || checkRun?.manual)) return;
+    if (!isStockPage()) return;
+    if (!checkRun || !checkRun.since) checkRun = { ...(checkRun || {}), since: Date.now() - 10000, at: Date.now() };
+    if (checkRun.result || Date.now() - checkRun.at < 2500) return;
+    const stock = stockNumbers(checkRun.since);
+    if (!stock.size && Date.now() - checkRun.at < 12000) return;   // údaje sa ešte načítavajú
+    const flagged = checkCandidates().filter((x) => stock.has(x.number));
+    checkRun.result = { stock: stock.size, checked: checkCandidates().length, flagged: flagged.map((x) => x.number) };
+    sessionStorage.removeItem('regal-check-manual');
+    view = 'check';
+    card.classList.remove('mini'); show(); render();
+  }
+
   function tryResume() {
     let r = null;
     try { r = JSON.parse(sessionStorage.getItem('regal-resume-pin') || 'null'); } catch { /* nevadí */ }
@@ -470,23 +543,56 @@
         <div class="h-m">${esc(when(x.at))} · ${ST[x.status] || ''}</div></div>
         <span class="pin">${esc(x.pin)}</span>
         <span class="btn sm" data-use="${i}" title="Vpísať PIN a zobraziť zásielku">Použiť</span></div>`).join('');
-    return `<div class="msg"><b>Posledné PIN-y</b> <span class="muted">· ${PIN_DAYS} dní, iba v tomto počítači</span></div>
+    return `<div class="msg"><b>Posledné PIN-y</b> <span class="muted">· iba v tomto počítači</span></div>
       <div class="hist">${rows || '<div class="msg muted">Zatiaľ žiadne.</div>'}</div>
-      <div class="row"><span class="btn" data-back>Späť</span></div>`;
+      <div class="row"><span class="btn" data-back>Späť</span><span class="btn" data-check-now title="Porovnať so skladom SPS teraz">Skontrolovať so skladom</span></div>`;
   }
 
   function render() {
-    numEl.textContent = current ? fmt(current) : view === 'history' ? 'posledné PIN-y' : 'čakám na číslo zásielky';
+    numEl.textContent = current ? fmt(current) : view === 'history' ? 'posledné PIN-y' : view === 'check' ? 'kontrola PIN-ov' : 'čakám na číslo zásielky';
     if (!current) {
+      if (view === 'check' && checkRun?.result) {
+        const res = checkRun.result;
+        const flagged = res.flagged.map((n) => pinList.find((x) => x.number === n)).filter((x) => x && x.status !== 'dismissed');
+        body.innerHTML = `<div class="msg"><b>Pondelková kontrola PIN-ov</b></div>
+          ${res.stock ? `<div class="msg muted">V sklade SPS som našiel ${res.stock} ${res.stock === 1 ? 'zásielku' : res.stock < 5 ? 'zásielky' : 'zásielok'}. Porovnal som ${res.checked} ${res.checked === 1 ? 'zásielku' : res.checked < 5 ? 'zásielky' : 'zásielok'}, pri ktorých si zadával PIN.</div>`
+            : '<div class="msg warn">V sklade som nenašiel žiadne zásielky – je stránka načítaná? Skús ju obnoviť (F5).</div>'}
+          ${flagged.length ? `<div class="msg warn">Tieto sú stále v sklade SPS – vydal si ich?</div>
+            <div class="hist">${flagged.map((x) => `<div class="pend">
+              <div class="pend-n">${esc(fmt(x.number))}</div>
+              <div class="h-m">${esc(when(x.at))} · PIN <span class="pin">${esc(x.pin)}</span>${x.status === 'delivered' ? ' · potvrdenie sa asi nepodarilo' : ''}</div>
+              <div class="row"><span class="btn primary" data-fix="${esc(x.pin)}">Dokončiť výdaj</span><span class="btn" data-keep="${esc(x.number)}">Nevydaná, ostáva</span></div></div>`).join('')}</div>`
+            : res.stock ? '<div class="msg ok">Všetko sedí ✓ – nič nečaká na odkliknutie.</div>' : ''}
+          <div class="row"><span class="btn${flagged.length ? '' : ' primary'}" data-check-done>Hotovo – zmazať staré PIN-y</span></div>`;
+        root.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', () => { view = null; checkRun = null; resumePin(b.dataset.fix); }));
+        root.querySelectorAll('[data-keep]').forEach((b) => b.addEventListener('click', async () => { await markPin(b.dataset.keep, 'dismissed'); render(); }));
+        root.querySelector('[data-check-done]').addEventListener('click', async () => {
+          await finishCheck(flagged.map((x) => x.number));
+          view = null; checkRun = null; card.classList.add('mini'); render();
+        });
+        return;
+      }
       if (view === 'history') {
         body.innerHTML = historyHtml();
         root.querySelector('[data-back]').addEventListener('click', () => { view = null; render(); });
+        root.querySelector('[data-check-now]').addEventListener('click', () => {
+          checkRun = { manual: true }; view = null;
+          sessionStorage.setItem('regal-check-manual', String(Date.now()));
+          if (!isStockPage() && !openStockPage()) { body.insertAdjacentHTML('afterbegin', '<div class="msg warn">Otvor v menu Balíkova „Aktuálny stav skladu“.</div>'); return; }
+          render();
+        });
         root.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => resumePin(pinList[Number(b.dataset.use)].pin)));
         return;
       }
       const pend = pendingPin();
+      const due = (checkDue() && !sessionStorage.getItem('regal-check-later')) || checkRun?.manual;
+      const dueHtml = due ? `<div class="pend">
+          <div class="pend-h">${checkRun?.manual ? 'Kontrola PIN-ov so skladom' : 'Pondelková kontrola PIN-ov'}</div>
+          <div class="msg">${isStockPage() ? 'Porovnávam so skladom…' : 'Otvor Aktuálny stav skladu – porovnám, či si nezabudol odkliknúť nejaké vydanie.'}</div>
+          ${isStockPage() ? '' : '<div class="row"><span class="btn primary" data-check-open>Otvoriť sklad</span><span class="btn" data-check-later>Neskôr</span></div>'}
+        </div>` : '';
       // nečinný stav: malý pruh = rozšírenie na stránke beží; dá sa aj ručne vyhľadať
-      body.innerHTML = `${pend ? `<div class="pend">
+      body.innerHTML = `${dueHtml}${pend ? `<div class="pend">
           <div class="pend-h">Nedokončený výdaj · ${esc(ago(pend.at))}</div>
           <div class="pend-n">${esc(fmt(pend.number))}</div>
           <div>PIN <span class="pin">${esc(pend.pin)}</span></div>
@@ -503,6 +609,11 @@
       });
       root.querySelector('[data-manual-input]').addEventListener('keydown', (e) => e.stopPropagation(), true);
       root.querySelector('[data-hist]')?.addEventListener('click', () => { view = 'history'; card.classList.remove('mini'); render(); });
+      root.querySelector('[data-check-open]')?.addEventListener('click', () => {
+        if (!openStockPage()) body.insertAdjacentHTML('afterbegin', '<div class="msg warn">Otvor v menu Balíkova „Aktuálny stav skladu“.</div>');
+      });
+      root.querySelector('[data-check-later]')?.addEventListener('click', () => { sessionStorage.setItem('regal-check-later', '1'); checkRun = null; render(); });
+      if (due && !sessionStorage.getItem('regal-check-shown')) { sessionStorage.setItem('regal-check-shown', '1'); card.classList.remove('mini'); }
       if (pend) {
         root.querySelector('[data-resume]').addEventListener('click', () => resumePin(pend.pin));
         root.querySelector('[data-dismiss]').addEventListener('click', () => markPin(pend.number, 'dismissed'));
@@ -708,13 +819,22 @@
     if (host.isConnected) return;
     const hiddenAt = Number(sessionStorage.getItem('regal-idle-hidden') || 0);
     const pend = pendingPin();
-    if (hiddenAt && !(pend && pend.at > hiddenAt)) return;
-    if (!relevant()) return;
+    const due = (checkDue() && !sessionStorage.getItem('regal-check-later')) || checkRun?.manual;
+    if (hiddenAt && !(pend && pend.at > hiddenAt) && !due) return;
+    if (!relevant() && !due) return;
     card.classList.add('mini'); show(); render();
   }
-  loadPins().then(() => { if (!current && host.isConnected) render(); });
+  Promise.all([loadPins(), loadCheck()]).then(() => { if (!current && host.isConnected) render(); });
   setTimeout(showIdle, 600);
   setInterval(showIdle, 2000);   // aplikácia Balíkova mení stránky bez načítania (SPA)
+  setInterval(() => { if (document.visibilityState === 'visible') maybeRunCheck(); }, 1200);
+  // na stránke skladu prepísať text v pruhu (z „otvor sklad“ na „porovnávam“)
+  let wasStock = false;
+  setInterval(() => {
+    if (!isTop || current || !host.isConnected || !((checkDue() && !sessionStorage.getItem('regal-check-later')) || checkRun?.manual)) return;
+    const s = isStockPage();
+    if (s !== wasStock) { wasStock = s; if (view !== 'check') render(); }
+  }, 1500);
 
   if (isTop) {
     // „Pokračovať“ z inej stránky Balíkova: po otvorení výdaja doplníme PIN
