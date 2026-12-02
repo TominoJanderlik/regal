@@ -160,6 +160,25 @@
       && !/telef|e-?mail/i.test([x.name, x.id, x.placeholder, ...[...(x.labels || [])].map(text)].join(' '))) || null;
   }
 
+  // ---------------------------------------------------------------- zaškrtnutie políčok pri výdaji
+  // „Zákazník akceptuje zásielku.“ a „Potvrdiť dobierku“ zaškrtne samo; „Potvrdenie doručenia“ kliká používateľ.
+  const BOX_RES = [/z[aá]kazn[ií]k\s+akceptuje\s+z[aá]sielku/i, /potvrdi[tť]\s+dobierku/i];
+  function checkboxFor(re) {
+    for (const cb of document.querySelectorAll('input[type="checkbox"]')) {
+      const lab = [...(cb.labels || [])].map(text).join(' ') || text(cb.closest('label')) || text(cb.parentElement) || cb.getAttribute('aria-label') || '';
+      if (re.test(lab) && !cb.disabled && (visible(cb) || visible(cb.closest('label') || cb.parentElement))) return cb;
+    }
+    return null;
+  }
+  let boxesFor = null;   // zásielka, pri ktorej sme políčka už zaškrtli (ak ich odškrtneš, znova to neurobíme)
+  function autoCheckBoxes() {
+    if (!current || boxesFor === current) return;
+    const boxes = BOX_RES.map(checkboxFor).filter(Boolean);
+    if (!boxes.length) return;
+    boxesFor = current;
+    for (const cb of boxes) if (!cb.checked) cb.click();
+  }
+
   // ---------------------------------------------------------------- hotovosť (dobierka)
   const AMOUNT_RE = /(\d{1,3}(?:[  .]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|eur\b)/i;
   function parseAmount(s) {
@@ -232,6 +251,7 @@
     inp.addEventListener('keydown', (e) => e.stopPropagation(), true);
   }
   function updateCash() {
+    autoCheckBoxes();
     const c = current ? findCash() : null;
     const v = c && c > 0 ? c : null;
     if (cashFor !== current) { cashFor = current; paid = null; }
