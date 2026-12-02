@@ -85,9 +85,8 @@
   const autoBox = root.querySelector('[data-auto]');
   const logEl = root.querySelector('[data-log]');
   root.querySelector('[data-mini]').addEventListener('click', () => card.classList.toggle('mini'));
-  let auto = true;   // predvolene zapnuté (Balíkovo po príjme jasne ohlási úspech)
-  autoBox.checked = true;
-  chrome.storage.local.get('podanieAuto').then((r) => { auto = r.podanieAuto !== false; autoBox.checked = auto; }).catch(() => {});
+  let auto = false;   // predvolene klikáš sám; automatický klik sa dá zapnúť v paneli
+  chrome.storage.local.get('podanieAuto').then((r) => { auto = r.podanieAuto === true; autoBox.checked = auto; }).catch(() => {});
   autoBox.addEventListener('change', () => { auto = autoBox.checked; chrome.storage.local.set({ podanieAuto: auto }).catch(() => {}); });
 
   const IDLE = 'Čakám na sken z mobilu (Regál → Podanie na Balíkovo)…';
