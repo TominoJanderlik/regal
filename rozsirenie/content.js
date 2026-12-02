@@ -367,10 +367,32 @@
     if (Array.isArray(v)) { v.forEach((x) => walkVals(x, fn, d + 1)); return; }
     if (typeof v === 'object') for (const x of Object.values(v)) walkVals(x, fn, d + 1);
   }
-  /** Zásielky, ktoré sú v sklade SPS (z tabuľky na stránke aj z údajov, ktoré si stránka načítala). */
+  /** Zásielky na výdaj, ktoré sú v sklade SPS (tabuľka aj údaje stránky) – bez „Podaných“ (odosielané zákazníkmi). */
+  const SENT = /\bpodan[ýáy]/i;
+  function walkObjs(v, fn, d = 0) {
+    if (d > 9 || v == null || typeof v !== 'object') return;
+    if (Array.isArray(v)) { v.forEach((x) => walkObjs(x, fn, d + 1)); return; }
+    fn(v);
+    for (const x of Object.values(v)) walkObjs(x, fn, d + 1);
+  }
   function stockNumbers(since) {
-    const set = new Set(scanNumbers().map((x) => x.number));
-    for (const r of recentJson) if (r.at >= since) walkVals(r.data, (v) => { const n = normalize(v); if (isParcel(n)) set.add(n); });
+    const set = new Set();
+    for (const { number, el } of scanNumbers()) {
+      const row = el.closest('tr, [role="row"]') || el.parentElement?.parentElement;
+      if (row && SENT.test(text(row))) continue;
+      set.add(number);
+    }
+    for (const r of recentJson) {
+      if (r.at < since) continue;
+      walkObjs(r.data, (o) => {
+        const vals = Object.values(o).filter((x) => typeof x === 'string');
+        const nums = vals.map(normalize).filter(isParcel);
+        if (!nums.length) return;
+        const status = [JSON.stringify(o.status ?? o.state ?? o.stav ?? ''), ...vals].join(' ');
+        if (SENT.test(status)) return;
+        for (const n of nums) set.add(n);
+      });
+    }
     return set;
   }
   function maybeRunCheck() {
@@ -557,7 +579,7 @@
         const res = checkRun.result;
         const flagged = res.flagged.map((n) => pinList.find((x) => x.number === n)).filter((x) => x && x.status !== 'dismissed');
         body.innerHTML = `<div class="msg"><b>Pondelková kontrola PIN-ov</b></div>
-          ${res.stock ? `<div class="msg muted">V sklade SPS som našiel ${res.stock} ${res.stock === 1 ? 'zásielku' : res.stock < 5 ? 'zásielky' : 'zásielok'}. Porovnal som ${res.checked} ${res.checked === 1 ? 'zásielku' : res.checked < 5 ? 'zásielky' : 'zásielok'}, pri ktorých si zadával PIN.</div>`
+          ${res.stock ? `<div class="msg muted">V sklade SPS som našiel ${res.stock} ${res.stock === 1 ? 'zásielku' : res.stock < 5 ? 'zásielky' : 'zásielok'} na výdaj (bez podaných). Porovnal som ${res.checked} ${res.checked === 1 ? 'zásielku' : res.checked < 5 ? 'zásielky' : 'zásielok'}, pri ktorých si zadával PIN.</div>`
             : '<div class="msg warn">V sklade som nenašiel žiadne zásielky – je stránka načítaná? Skús ju obnoviť (F5).</div>'}
           ${flagged.length ? `<div class="msg warn">Tieto sú stále v sklade SPS – vydal si ich?</div>
             <div class="hist">${flagged.map((x) => `<div class="pend">
