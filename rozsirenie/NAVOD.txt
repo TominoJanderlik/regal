@@ -1,7 +1,7 @@
 REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
 =================================================================
 
-Čo robí (verzia 1.5.1)
+Čo robí (verzia 1.5.2)
   • Výdaj zákazníkovi: po zadaní PIN ukáže vpravo dole, kde je zásielka uložená
     (sektor / stôl / pred stolom / Allegro), malú mapu, obal a poznámku.
     Pri balíkoch na stole a pred stolom ukáže veľké číslo, ktoré je napísané na balíku
@@ -16,11 +16,10 @@ REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
     Keď sa preklikneš alebo stránka spadne, ukáže „Nedokončený výdaj“ – Pokračovať
     vpíše PIN znova, Nevydané upozornenie skryje. Všetky PIN-y sú aj pod
     „Posledné PIN-y“ v okienku a v ikone Regál.
-  • Príjem od kuriéra (skúšobne): dole v strede panel so skupinami balíkov –
-    podľa kuriéra (ak ho Balíkovo posiela v údajoch), inak podľa času. Pri skupine
-    je počet a tlačidlo „Zaškrtnúť“. „Prijať“ a heslo kuriéra robíš ty.
-    Tlačidlo „Skopírovať správu pre Clauda“ skopíruje technický popis údajov
-    (bez mien a adries), ktorý pošleš Claudovi.
+  • Príjem od kuriéra: dole v strede panel – balíky zoskupené podľa kuriéra (číslo
+    kuriéra posiela Balíkovo v údajoch, v tabuľke ho neukazuje). Kuriéra raz
+    pomenuješ („pomenovať“, napr. KURTN7). Pri skupine je počet a „Zaškrtnúť“.
+    „Prijať“, heslo kuriéra a „Potvrdiť“ robíš ty.
   • Príjem od zákazníka (podanie): číslo zásielky naskenuj mobilom v Regáli
     (dole „Podanie“) a rozšírenie ho samo vpíše do „Číslo zásielky“. Ty klikneš
     „Príjem od zákazníka“. Keď Balíkovo napíše „…bola úspešne prijatá…“, panel
