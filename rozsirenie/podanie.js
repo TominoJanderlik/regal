@@ -85,14 +85,28 @@
   const autoBox = root.querySelector('[data-auto]');
   const logEl = root.querySelector('[data-log]');
   root.querySelector('[data-mini]').addEventListener('click', () => card.classList.toggle('mini'));
-  let auto = false;
-  chrome.storage.local.get('podanieAuto').then((r) => { auto = Boolean(r.podanieAuto); autoBox.checked = auto; }).catch(() => {});
+  let auto = true;   // predvolene zapnuté (Balíkovo po príjme jasne ohlási úspech)
+  autoBox.checked = true;
+  chrome.storage.local.get('podanieAuto').then((r) => { auto = r.podanieAuto !== false; autoBox.checked = auto; }).catch(() => {});
   autoBox.addEventListener('change', () => { auto = autoBox.checked; chrome.storage.local.set({ podanieAuto: auto }).catch(() => {}); });
 
   const IDLE = 'Čakám na sken z mobilu (Regál → Podanie na Balíkovo)…';
   function status(html, kind = '') { st.innerHTML = html; st.className = `st ${kind}`; }
   const done = [];
-  function log(n) { done.unshift(n); logEl.textContent = `Vpísané dnes: ${done.slice(0, 6).map(fmt).join(' · ')}${done.length > 6 ? ' …' : ''}`; }
+  function log(n) { done.unshift(n); logEl.textContent = `Prijaté: ${done.slice(0, 6).map(fmt).join(' · ')}${done.length > 6 ? ' …' : ''}`; }
+
+  // ---------------------------------------------------------------- výsledok príjmu na Balíkove
+  // úspech: „Zásielka SK… bola úspešne prijatá, je uložená v sklade odberného miesta.“
+  const OK_RE = /bola\s+úspešne\s+prijat/i;
+  const ERR_RE = /(chyb|nepodaril|neexistuj|nenájden|nebola\s+nájden|neplatn|nie\s+je\s+možn|nemožno|už\s+bola|zlyhal)/i;
+  const pageLines = () => (document.body.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  function outcome(w) {
+    const lines = pageLines().filter((l) => !w.before.has(l) || OK_RE.test(l));
+    const ok = lines.find((l) => OK_RE.test(l) && normalize(l).includes(w.number));
+    if (ok) return { ok: true, text: ok };
+    const err = lines.find((l) => ERR_RE.test(l) && l.length < 300);
+    return err ? { ok: false, text: err } : null;
+  }
 
   // ---------------------------------------------------------------- spracovanie fronty
   let busy = false, waiting = null, lastErr = 0;
@@ -105,11 +119,25 @@
     const inp = field();
     if (!inp) return;
     if (waiting) {
-      // čakáme, kým Balíkovo zásielku prijme (políčko sa vyprázdni)
+      // čakáme na výsledok Balíkova (hláška o prijatí / chybe, políčko sa vyprázdni)
+      const res = outcome(waiting);
+      if (res?.ok) {
+        log(waiting.number);
+        status(`Prijatá ✓ <span class="num">${esc(fmt(waiting.number))}</span>`, 'ok');
+        waiting = null;
+        return;   // ďalšie číslo vpíšeme v ďalšom kroku
+      }
+      if (res && !res.ok) {
+        if (!waiting.err) status(`Balíkovo hlási: <b>${esc(res.text)}</b><br>Oprav číslo alebo vymaž políčko – potom pokračujem ďalším.`, 'err');
+        waiting.err = true;
+        if (normalize(inp.value) !== waiting.number) waiting = null;   // používateľ políčko opravil / vymazal
+        return;
+      }
       if (normalize(inp.value) === waiting.number) {
         if (!auto && Date.now() - waiting.at > 2000) status(`Vpísané <span class="num">${esc(fmt(waiting.number))}</span><br>Klikni <b>Príjem od zákazníka</b>.`, 'ok');
         return;
       }
+      if (Date.now() - waiting.at < 4000) return;   // hláška ešte nemusí byť na stránke
       log(waiting.number);
       waiting = null;
       status(IDLE);
@@ -130,9 +158,10 @@
       const n = r.item.tracking_number;
       const f = field();
       if (!f || f.value.trim()) { await send({ type: 'queueReturn', id: r.item.id }); return; }
+      const before = new Set(pageLines().filter((l) => !OK_RE.test(l) || !normalize(l).includes(n)));
       f.focus();
       setValue(f, n);
-      waiting = { number: n, at: Date.now() };
+      waiting = { number: n, at: Date.now(), before };
       card.classList.remove('mini');
       status(`Vpísané <span class="num">${esc(fmt(n))}</span>${auto ? '' : '<br>Klikni <b>Príjem od zákazníka</b>.'}`, 'ok');
       if (auto) {
