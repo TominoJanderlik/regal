@@ -11,7 +11,12 @@
   const STEP_MS = 160;                                         // čakanie po posunutí zoznamu
   const COURIER_KEY = /courier|kurier|kuri[eé]r|driver|vodic/i;
   let names = {};                                              // číslo kuriéra → meno, ktoré si zadal (len v tomto počítači)
-  chrome.storage.local.get('courierNames').then((r) => { names = r.courierNames || {}; dirty = true; }).catch(() => {});
+  let noneName = 'JUDINY';                                     // kto nosí zásielky bez skenu (kuriér v údajoch nie je)
+  chrome.storage.local.get(['courierNames', 'noCourierName']).then((r) => {
+    names = r.courierNames || {};
+    if (typeof r.noCourierName === 'string') noneName = r.noCourierName;
+    dirty = true;
+  }).catch(() => {});
   const text = (el) => (el?.innerText ?? el?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = (s) => String(s ?? '').toUpperCase().replace(/[\s\-_.]/g, '');
@@ -258,28 +263,42 @@
   let dirty = true, lastKey = '', busy = false, groups = [];
   const COLORS = { JUDINY: '#1F4FD8', JANGAM: '#17845F', KURTN7: '#B0570B' };
   const PALETTE = ['#7B3FCF', '#C62F2F', '#0E7C86', '#9A5B00'];
-  const colorOf = (c, i) => COLORS[c?.label] || PALETTE[i % PALETTE.length];
+  const colorOf = (c, i) => COLORS[c?.label] || (i >= 0 ? PALETTE[i % PALETTE.length] : '#5A6478');
+  const NONE_KEY = '\u0000bez-skenu';
+  const noneLabel = () => noneName || 'bez kuriéra';
+  /** Kuriér zásielky: z údajov, inak (keď máme celý zoznam zo servera) „bez skenu“ pod zvoleným menom. */
+  const courierFor = (a, n) => a.courierOf.get(n) || (fromServer ? { key: NONE_KEY, label: noneLabel(), named: true, none: true } : null);
   const plural = (n) => (n === 1 ? 'balík' : n > 1 && n < 5 ? 'balíky' : 'balíkov');
 
   /** Skupiny zo všetkých známych zásielok (podľa kuriéra, inak podľa času). */
   function makeGroups(a) {
     const all = [...known.values()];
     const keys = [...new Set([...a.courierOf.values()].map((c) => c.key))];
-    if (a.field && a.courierOf.size) {
+    if (fromServer || (a.field && a.courierOf.size)) {
       const by = new Map();
       for (const r of all) {
-        const c = a.courierOf.get(r.number) || { key: '?', label: 'neznámy', named: true };
-        if (!by.has(c.key)) by.set(c.key, { c, items: [] });
-        by.get(c.key).items.push(r);
+        const c = courierFor(a, r.number) || { key: '?', label: 'neznámy', named: true };
+        // zásielky bez skenu idú do skupiny kuriéra s rovnakým menom (napr. JUDINY)
+        const gk = c.none ? ([...by.keys()].find((k) => by.get(k).c.label === c.label && !by.get(k).c.none)
+          || [...a.courierOf.values()].find((x) => x.label === c.label)?.key || c.key) : c.key;
+        if (!by.has(gk)) by.set(gk, { c: gk === c.key ? c : [...a.courierOf.values()].find((x) => x.key === gk), items: [], none: 0 });
+        const g = by.get(gk);
+        if (g.c.none && !c.none) g.c = c;
+        g.items.push(r);
+        if (c.none) g.none++;
       }
-      return [...by.values()].map(({ c, items }) => ({
-        id: `c:${c.key}`, items,
-        label: `<b style="color:${colorOf(c, keys.indexOf(c.key))}">${esc(c.label)}</b>${c.key !== '?' ? ` <span class="link" data-name="${esc(c.key)}" title="Zadať / zmeniť meno kuriéra">${c.named ? 'zmeniť' : 'pomenovať'}</span>` : ''}`,
-      }));
+      return [...by.values()].map(({ c, items, none }) => {
+        const color = colorOf(c, keys.indexOf(c.key));
+        const nameLink = c.none
+          ? ` <span class="link" data-none title="Pod akým menom dávať zásielky bez skenu">zmeniť</span>`
+          : c.key !== '?' ? ` <span class="link" data-name="${esc(c.key)}" title="Zadať / zmeniť meno kuriéra">${c.named ? 'zmeniť' : 'pomenovať'}</span>` : '';
+        const extra = c.none ? ' · bez skenu' : none ? ` · <span class="link" data-none title="Pod akým menom dávať zásielky bez skenu">${none} bez skenu</span>` : '';
+        return { id: `c:${c.key}`, items, label: `<b style="color:${color}">${esc(c.label)}</b>${nameLink}`, extra };
+      });
     }
-    const out = timeGroups(all).map((g) => ({ id: `t:${g.items[0].number}`, items: g.items, label: `<b>${hm(g.from)}${g.to !== g.from ? `–${hm(g.to)}` : ''}</b>` }));
+    const out = timeGroups(all).map((g) => ({ id: `t:${g.items[0].number}`, items: g.items, label: `<b>${hm(g.from)}${g.to !== g.from ? `–${hm(g.to)}` : ''}</b>`, extra: '' }));
     const noTime = all.filter((r) => r.time == null);
-    if (noTime.length) out.push({ id: 't:?', items: noTime, label: '<b>bez času</b>' });
+    if (noTime.length) out.push({ id: 't:?', items: noTime, label: '<b>bez času</b>', extra: '' });
     return out;
   }
 
@@ -292,12 +311,12 @@
     // farebné označenie riadkov podľa kuriéra (riadky, ktoré sú práve v stránke)
     const keys = [...new Set([...a.courierOf.values()].map((c) => c.key))];
     for (const r of list) {
-      const c = a.courierOf.get(r.number);
+      const c = courierFor(a, r.number);
       const shadow = c ? `inset 5px 0 0 ${colorOf(c, keys.indexOf(c.key))}` : '';
       if (r.row.style.boxShadow !== shadow) r.row.style.boxShadow = shadow;
-      r.row.title = c ? `Kuriér: ${c.label}` : '';
+      r.row.title = c ? `Kuriér: ${c.label}${c.none ? ' (bez skenu v Balíkove)' : ''}` : '';
     }
-    const key = `${[...known.values()].map((r) => `${r.number}:${r.checked ? 1 : 0}:${r.time}`).join(',')}|${responses.length}|${a.field}|${JSON.stringify(names)}`;
+    const key = `${[...known.values()].map((r) => `${r.number}:${r.checked ? 1 : 0}:${r.time}`).join(',')}|${responses.length}|${a.field}|${fromServer}|${noneName}|${JSON.stringify(names)}`;
     if (!force && !dirty && key === lastKey) return;
     dirty = false; lastKey = key;
     if (!host.isConnected) document.documentElement.append(host);
@@ -306,17 +325,19 @@
     sum.textContent = all.length ? `zaškrtnuté ${checked} z ${all.length}` : '';
     groups = makeGroups(a);
     let head;
+    const noneCount = fromServer ? all.filter((r) => !a.courierOf.has(r.number)).length : 0;
+    const noneNote = noneCount ? `<div class="note">Zásielky bez skenu (kuriér pri nich v Balíkove nie je) dávam pod <b>${esc(noneLabel())}</b>.</div>` : '';
     if (a.field && a.courierOf.size) {
       const unnamed = [...a.courierOf.values()].some((c) => !c.named);
-      head = `<div class="note ok">Kuriér je v údajoch Balíkova ✓ – riadky sú farebne označené.</div>
+      head = `<div class="note ok">Kuriér je v údajoch Balíkova ✓ – riadky sú farebne označené.</div>${noneNote}
         ${unnamed ? '<div class="note">Pri čísle kuriéra klikni <b>pomenovať</b> a napíš meno (napr. JUDINY) – zapamätá sa. Alebo klikni Prijať → Zrušiť, rozšírenie si mená skúsi zistiť zo zoznamu kuriérov.</div>' : ''}`;
     } else if (fromServer) {
-      head = `<div class="note">Zoznam zo servera mám (${all.length} ${plural(all.length)}), ale kuriér v ňom pri týchto zásielkach nie je – skupiny sú podľa času (medzera viac ako ${GAP_MIN} min = iný kuriér).</div>`;
+      head = noneNote;
     } else {
       head = `<div class="note">Zoznam zo servera som nezachytil – skús vľavo v menu znova kliknúť na <b>Príjem od kuriéra</b>. Zatiaľ sú skupiny podľa času (medzera viac ako ${GAP_MIN} min = iný kuriér).</div>`;
     }
     body.innerHTML = `${head}
-      ${groups.map((g, i) => `<div class="g"><span class="t">${g.label} · ${g.items.length} ${plural(g.items.length)}</span>
+      ${groups.map((g, i) => `<div class="g"><span class="t">${g.label} · ${g.items.length} ${plural(g.items.length)}${g.extra}</span>
         <span class="n">${g.items.filter((r) => r.checked).length}/${g.items.length}</span>
         <span class="btn primary" data-check="${i}">Zaškrtnúť</span><span class="btn" data-uncheck="${i}">Zrušiť</span></div>`).join('') || '<div class="note">V zozname nie sú žiadne zásielky.</div>'}
       <div class="note" data-status>Potom klikni <b>Prijať</b>, vyber kuriéra a zadaj jeho heslo.</div>`;
@@ -327,6 +348,13 @@
       const n = v.trim().toUpperCase().slice(0, 20);
       if (n) names[id] = n; else delete names[id];
       chrome.storage.local.set({ courierNames: names }).catch(() => {});
+      tick(true);
+    }));
+    body.querySelectorAll('[data-none]').forEach((b) => b.addEventListener('click', () => {
+      const v = prompt('Pod akým menom dávať zásielky bez skenu (kuriér pri nich v Balíkove nie je)?', noneName);
+      if (v == null) return;
+      noneName = v.trim().toUpperCase().slice(0, 20);
+      chrome.storage.local.set({ noCourierName: noneName }).catch(() => {});
       tick(true);
     }));
     body.querySelectorAll('[data-check]').forEach((b) => b.addEventListener('click', () => setGroup(groups[+b.dataset.check], true)));
