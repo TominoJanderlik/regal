@@ -140,16 +140,17 @@
       for (const [k, v] of flat(o)) {
         if (v == null) continue;
         const s = String(v);
-        const code = KNOWN.test(s) ? s.match(KNOWN)[1].toUpperCase() : courierIds.get(s);
+        const code = KNOWN.test(s) ? s.match(KNOWN)[1].toUpperCase() : courierIds.get(s) || (COURIER_KEY.test(k) ? names[s] : null);
         if (code) score.set(k, (score.get(k) || 0) + 1);
       }
     }
     let field = [...score.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-    // inak pole s kuriérom podľa názvu (na Balíkove „tourCourier“ = číslo kuriéra)
+    // inak pole s kuriérom podľa názvu (na Balíkove „tourCourier“ = číslo kuriéra) – stačí, keď ho má
+    // aspoň jedna zásielka (ráno býva väčšina bez skenu a kuriér je len pri naskenovaných)
     if (!field && parcelObj.size) {
       const byName = new Map();
       for (const o of parcelObj.values()) for (const [k, v] of flat(o)) if (COURIER_KEY.test(k) && v != null && v !== '' && typeof v !== 'boolean') byName.set(k, (byName.get(k) || 0) + 1);
-      field = [...byName.entries()].filter(([, c]) => c >= parcelObj.size / 2).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+      field = [...byName.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
     }
     const courierOf = new Map();     // číslo zásielky → { key, label }
     if (field) {
@@ -265,6 +266,7 @@
   const PALETTE = ['#7B3FCF', '#C62F2F', '#0E7C86', '#9A5B00'];
   const colorOf = (c, i) => COLORS[c?.label] || (i >= 0 ? PALETTE[i % PALETTE.length] : '#5A6478');
   const NONE_KEY = '\u0000bez-skenu';
+  const NONE_ROW = '#A0A8B8';                                  // sivý pásik pri zásielkach bez skenu
   const noneLabel = () => noneName || 'bez kuriéra';
   /** Kuriér zásielky: z údajov, inak (keď máme celý zoznam zo servera) „bez skenu“ pod zvoleným menom. */
   const courierFor = (a, n) => a.courierOf.get(n) || (fromServer ? { key: NONE_KEY, label: noneLabel(), named: true, none: true } : null);
@@ -312,7 +314,7 @@
     const keys = [...new Set([...a.courierOf.values()].map((c) => c.key))];
     for (const r of list) {
       const c = courierFor(a, r.number);
-      const shadow = c ? `inset 5px 0 0 ${colorOf(c, keys.indexOf(c.key))}` : '';
+      const shadow = c ? `inset 5px 0 0 ${c.none ? NONE_ROW : colorOf(c, keys.indexOf(c.key))}` : '';
       if (r.row.style.boxShadow !== shadow) r.row.style.boxShadow = shadow;
       r.row.title = c ? `Kuriér: ${c.label}${c.none ? ' (bez skenu v Balíkove)' : ''}` : '';
     }
@@ -326,7 +328,7 @@
     groups = makeGroups(a);
     let head;
     const noneCount = fromServer ? all.filter((r) => !a.courierOf.has(r.number)).length : 0;
-    const noneNote = noneCount ? `<div class="note">Zásielky bez skenu (kuriér pri nich v Balíkove nie je) dávam pod <b>${esc(noneLabel())}</b>.</div>` : '';
+    const noneNote = noneCount ? `<div class="note">Zásielky bez skenu (kuriér pri nich v Balíkove nie je) dávam pod <b>${esc(noneLabel())}</b> – v zozname majú <b>sivý pásik</b>, naskenované majú farbu kuriéra.</div>` : '';
     if (a.field && a.courierOf.size) {
       const unnamed = [...a.courierOf.values()].some((c) => !c.named);
       head = `<div class="note ok">Kuriér je v údajoch Balíkova ✓ – riadky sú farebne označené.</div>${noneNote}
