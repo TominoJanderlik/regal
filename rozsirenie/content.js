@@ -322,11 +322,15 @@
   // ručná kontrola prežije aj načítanie stránky skladu (otvorené cez menu)
   try { const m = Number(sessionStorage.getItem('regal-check-manual') || 0); if (m && Date.now() - m < 120000) checkRun = { manual: true }; } catch { /* nevadí */ }
   const recentJson = [];         // posledné JSON odpovede stránky (od sondy)
+  const sondaIds = new Set();
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data?.__regalSonda) return;
+    if (e.data.id != null) { if (sondaIds.has(e.data.id)) return; sondaIds.add(e.data.id); }
     recentJson.push({ at: Date.now(), data: e.data.data });
     if (recentJson.length > 15) recentJson.shift();
   });
+  // údaje, ktoré stránka načítala skôr, než sa rozšírenie spustilo
+  if (window.top === window) { try { window.postMessage({ __regalSondaReplay: true }, location.origin); } catch { /* nevadí */ } }
   function lastMondayMorning() {
     const d = new Date();
     d.setHours(5, 0, 0, 0);

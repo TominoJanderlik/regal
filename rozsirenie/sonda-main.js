@@ -3,9 +3,21 @@
 (() => {
   if (window.__regalSonda) return;
   window.__regalSonda = true;
-  const post = (url, data) => {
-    try { window.postMessage({ __regalSonda: true, url: String(url || ''), data }, location.origin); } catch { /* nevadí */ }
+  // posledné odpovede si pamätá, aby ich rozšírenie dostalo aj vtedy, keď sa načítalo neskôr ako stránka
+  const buf = [];
+  let seq = 0;
+  const send = (r) => {
+    try { window.postMessage({ __regalSonda: true, id: r.id, url: r.url, data: r.data }, location.origin); } catch { /* nevadí */ }
   };
+  const post = (url, data) => {
+    const r = { id: ++seq, url: String(url || ''), data };
+    buf.push(r);
+    if (buf.length > 20) buf.shift();
+    send(r);
+  };
+  window.addEventListener('message', (e) => {
+    if (e.data?.__regalSondaReplay === true && e.origin === location.origin) buf.forEach(send);
+  });
   const postText = (url, text) => {
     if (!text || text.length > 3e6) return;
     const c = text.trim()[0];
