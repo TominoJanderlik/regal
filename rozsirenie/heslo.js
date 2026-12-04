@@ -12,8 +12,13 @@
   const isPacketa = location.hostname === 'admin.packeta.com' || document.documentElement.dataset.regalPacketaTest === '1';
   const site = isPacketa ? 'packeta' : 'sps';
   const clean = (s) => String(s || '').replace(/\s+/g, '');
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const targetOf = (pin) => (pin.length === SPS_LEN ? 'sps' : pin.length === PACKETA_LEN ? 'packeta' : null);
   let packetaHome = 'https://admin.packeta.com/';
+  // „Enter = vydať“: iba pri zásielke, ktorá sa ukázala po hesle z tohto políčka
+  const ARM_DELAY = 900;                      // Enter na vydanie až chvíľu po načítaní (ochrana pred dvojitým Enterom)
+  let opened = null;                          // { at, before } – heslo sme sem poslali; before = čo bolo na stránke predtým
+  let armed = null;                           // { key, since, text, go }
   chrome.storage.local.get('config').then((r) => { if (r.config?.hesloSites?.packeta?.open) packetaHome = r.config.hesloSites.packeta.open; }).catch(() => {});
 
   // ---------------------------------------------------------------- vpísanie na tejto stránke
@@ -43,7 +48,62 @@
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
   const shown = (el) => el && !el.disabled && el.type !== 'hidden' && el.getClientRects().length > 0;
+  const VYDAT_RE = /^\s*vyda[tť]\s+z[aá]sielk[uy]\s*$/i;
+  const CHYST_RE = /chyst[aá]te\s+sa\s+vyda[tť]/i;
+  /** Packeta: okno „Chystáte sa vydať túto zásielku / tieto zásielky“ – tlačidlo, zásielky, suma, políčko na ďalšie heslo. */
+  function packetaModal() {
+    const btn = [...document.querySelectorAll('button, a, input[type="submit"], input[type="button"]')]
+      .find((b) => shown(b) && VYDAT_RE.test(b.innerText || b.value || ''));
+    if (!btn) return null;
+    let m = btn;
+    for (let k = 0; m && k < 15 && !CHYST_RE.test(m.innerText || ''); k++) m = m.parentElement;
+    if (!m || !CHYST_RE.test(m.innerText || '')) return null;
+    const text = m.innerText || '';
+    const nums = [...new Set((text.match(/\bZ\s*\d{3}\s*\d{4}\s*\d{3}\b/g) || []).map((x) => x.replace(/\s+/g, '')))];
+    const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const i = lines.findIndex((l) => /celkom\s+na\s+[uú]hradu/i.test(l));
+    const due = i >= 0 ? (lines[i + 1] || '') : '';
+    const field = [...m.querySelectorAll('input')].find((x) => shown(x) && /ďalšie\s+heslo|dalsie\s+heslo/i.test(x.placeholder || ''));
+    return { btn, nums, due, paid: !due || /zaplaten/i.test(due), field };
+  }
+  const money = (v) => `${Number(v).toFixed(2).replace('.', ',')} €`;
+  const shortNum = (n) => (n.length > 12 ? `${n.slice(0, 6)}…${n.slice(-5)}` : n);
+  const plural = (n) => (n === 1 ? 'zásielka' : n > 1 && n < 5 ? 'zásielky' : 'zásielok');
+  /** Čo je na stránke pripravené na vydanie: { key, text, go } alebo null. */
+  function readyInfo() {
+    if (site === 'sps') {
+      const v = window.__regalVydaj?.info?.();
+      if (!v?.ready) return null;
+      const cod = v.cash > 0;
+      return { key: `sps:${v.number}`, cod,
+        text: `SPS · ${esc(shortNum(v.number))} · ${cod ? `<b class="cod">dobierka ${money(v.cash)} – vybral si?</b>` : 'bez dobierky'}`,
+        go: () => window.__regalVydaj.confirm() };
+    }
+    const m = packetaModal();
+    if (!m) return null;
+    const n = m.nums.length || 1;
+    return { key: `pk:${m.nums.join(',') || 'okno'}`, cod: !m.paid,
+      text: `Packeta · ${n} ${plural(n)} · ${m.paid ? 'zaplatené' : `<b class="cod">na úhradu ${esc(m.due)} – vybral si?</b>`}`,
+      go: () => { m.btn.click(); return true; } };
+  }
+  function markOpened() {
+    opened = { at: Date.now(), before: readyInfo()?.key || null };
+    armed = null;
+    try { if (site === 'sps') sessionStorage.setItem('regal-heslo-opened', String(opened.at)); } catch { /* nevadí */ }
+  }
+  function forgetOpened() {
+    opened = null; armed = null;
+    try { sessionStorage.removeItem('regal-heslo-opened'); } catch { /* nevadí */ }
+  }
+  // Balíkovo sa pri hesle z inej stránky prepne na Výdaj zákazníkovi – „heslo z políčka“ platí aj po načítaní
+  try {
+    const at = Number(sessionStorage.getItem('regal-heslo-opened') || 0);
+    sessionStorage.removeItem('regal-heslo-opened');
+    if (site === 'sps' && at && Date.now() - at < 60000) opened = { at, before: null };
+  } catch { /* nevadí */ }
   function packetaInput() {
+    const modal = packetaModal();
+    if (modal?.field) return modal.field;            // okno výdaja je otvorené → ďalšie heslo patrí doň
     const ins = [...document.querySelectorAll('input')].filter((i) => shown(i) && !i.closest('#regal-heslo-host'));
     return ins.find((i) => /zadajte\s+heslo/i.test(i.placeholder || ''))
       || ins.find((i) => /^(text|search)?$/.test(i.getAttribute('type') || '') && /zadajte\s+heslo/i.test(i.closest('form, div')?.parentElement?.textContent || ''))
@@ -63,7 +123,7 @@
     if (typeof window.__regalUsePin === 'function') { window.__regalUsePin(pin); return; }
     if (k < 40) setTimeout(() => useSps(pin, k + 1), 150);
   }
-  const apply = (pin) => (site === 'sps' ? useSps(pin) : fillPacketa(pin));
+  const apply = (pin) => { markOpened(); if (site === 'sps') useSps(pin); else fillPacketa(pin); };
 
   // heslo poslané z druhej stránky
   chrome.runtime.onMessage.addListener((msg, _s, reply) => {
@@ -75,12 +135,13 @@
     if (Date.now() - p.at > 60000) { chrome.storage.local.remove('hesloPending'); return; }
     if (p.target !== site) return;
     chrome.storage.local.remove('hesloPending');
+    markOpened();
     if (site === 'sps') useSps(p.pin); else fillPacketa(p.pin, 0, false);
   }).catch(() => {});
   try {
     const r = JSON.parse(sessionStorage.getItem('regal-heslo-packeta') || 'null');
     sessionStorage.removeItem('regal-heslo-packeta');
-    if (r && site === 'packeta' && Date.now() - r.at < 60000) fillPacketa(r.pin, 0, false);
+    if (r && site === 'packeta' && Date.now() - r.at < 60000) { opened = { at: Date.now(), before: null }; fillPacketa(r.pin, 0, false); }
   } catch { /* nevadí */ }
 
   // ---------------------------------------------------------------- políčko
@@ -99,6 +160,9 @@
     .to { min-width: 118px; font-size: 12.5px; color: #B8C0D0; white-space: nowrap; }
     .to b { font-size: 13.5px; }
     .ok { color: #7BE0B0; font-weight: 700; } .err { color: #FFB4A8; font-weight: 600; white-space: normal; max-width: 260px; }
+    .bar.armed { box-shadow: 0 0 0 3px #17845F, 0 8px 24px -8px rgba(10,16,32,.55); }
+    .to.arm { color: #fff; white-space: normal; max-width: 430px; line-height: 1.3; }
+    .to.arm .go { color: #7BE0B0; font-weight: 800; } .cod { color: #FFC21A; }
     .shake { animation: sh .3s; } @keyframes sh { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
   </style>
   <div class="bar" title="Heslo zákazníka: 6 znakov = SPS (Balíkovo), 5 znakov = Packeta. Enter = vyhľadať.">
@@ -135,6 +199,8 @@
     const pin = clean(inp.value);
     const t = targetOf(pin);
     to.className = 'to';
+    bar.classList.toggle('armed', Boolean(armed && !pin));
+    if (!pin && armed) { to.className = 'to arm'; to.innerHTML = `${armed.text} · <span class="go">Enter = vydať</span> · Esc = nie`; return; }
     if (!pin) to.innerHTML = `${PACKETA_LEN} = Packeta · ${SPS_LEN} = SPS`;
     else if (t) to.innerHTML = `→ <b style="color:${COLOR[t]}">${NAME[t]}</b> &nbsp;Enter ↵`;
     else to.textContent = `${pin.length} ${pin.length === 1 ? 'znak' : pin.length < 5 ? 'znaky' : 'znakov'}`;
@@ -148,7 +214,7 @@
   }
   async function go() {
     const pin = clean(inp.value);
-    if (!pin) return;
+    if (!pin) { confirmArmed(); return; }
     const t = targetOf(pin);
     if (!t) { flash(`Heslo má ${PACKETA_LEN} znakov (Packeta) alebo ${SPS_LEN} (SPS) – toto má ${pin.length}.`, 'err'); return; }
     inp.value = '';
@@ -162,11 +228,32 @@
       flash(`Na ${NAME[t]} som heslo neposlal: ${String(e.message || e).replace(/[<>&]/g, '')}`, 'err');
     }
   }
+  /** Enter pri pripravenej zásielke: klikne „Potvrdenie doručenia“ (SPS) / „Vydať zásielku(y)“ (Packeta). */
+  function confirmArmed() {
+    if (!armed) return;
+    if (Date.now() - armed.since < ARM_DELAY) { flash('Chvíľu počkaj – zásielka sa ešte načítava.', 'err'); return; }
+    const r = readyInfo();
+    if (!r || r.key !== armed.key) { armed = null; flash('Zásielka sa medzitým zmenila – nič som nevydal.', 'err'); return; }
+    forgetOpened();
+    const done = r.go();
+    flash(done === false ? 'Tlačidlo na vydanie som nenašiel – vydaj na stránke.' : `${NAME[site]}: vydávam ✓`, done === false ? 'err' : 'ok');
+  }
+  // Enter sa vybaví až po pustení klávesu – inak by pustenie dopadlo do políčka stránky, kam sme práve vpísali
+  // heslo, a stránka (Packeta, Balíkovo) by ho spracovala druhýkrát
+  let enterDown = false;
   inp.addEventListener('keydown', (e) => {
     e.stopPropagation();   // stránka (napr. čítačka skenera) nemá reagovať na písanie hesla
-    if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') { inp.value = ''; hint(); }
+    if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) enterDown = true; }
+    else if (e.key === 'Escape') { if (!clean(inp.value) && armed) forgetOpened(); inp.value = ''; hint(); }
   });
-  for (const type of ['keyup', 'keypress']) inp.addEventListener(type, (e) => e.stopPropagation());
+  inp.addEventListener('keyup', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && enterDown) { enterDown = false; e.preventDefault(); go(); }
+  });
+  inp.addEventListener('blur', () => { enterDown = false; });
+  // okno Packety môže držať kurzor v sebe (vracia ho späť) – o kliknutí do políčka Regálu sa nedozvie
+  for (const type of ['focusin', 'focusout']) inp.addEventListener(type, (e) => e.stopPropagation());
+  inp.addEventListener('keypress', (e) => e.stopPropagation());
   inp.addEventListener('input', (e) => { e.stopPropagation(); if (flashTimer) { clearTimeout(flashTimer); flashTimer = null; } hint(); });
 
   // ---------------------------------------------------------------- poloha (dá sa presunúť, pamätá sa pre každú stránku)
@@ -189,6 +276,35 @@
   });
   addEventListener('resize', place);
   chrome.storage.local.get('hesloPos').then((s) => { pos = s.hesloPos?.[site] || null; place(); }).catch(() => {});
+
+  let lostAt = 0;
+  function tickArm() {
+    if (opened && Date.now() - opened.at > 180000) forgetOpened();
+    const r = opened ? readyInfo() : null;
+    const next = r && r.key !== opened.before ? r : null;
+    if (!next) {
+      // zásielka zo stránky zmizla (vydaná rukou, zatvorené okno) → ďalšia už nie je „z políčka“
+      if (armed) { lostAt ||= Date.now(); if (Date.now() - lostAt > 1500) { forgetOpened(); lostAt = 0; hint(); } }
+      return;
+    }
+    lostAt = 0;
+    if (!armed || armed.key !== next.key) {
+      armed = { ...next, since: Date.now() };
+      if (site === 'sps' && !clean(inp.value)) inp.focus();   // na Balíkove skočí kurzor sem – Enter vydá
+    } else armed.text = next.text;
+    if (!flashTimer) hint();
+  }
+  setInterval(tickArm, 300);
+  // Packeta: Enter v prázdnom „Zapíšte ďalšie heslo“ = vydať (keď je zásielka z políčka Regálu)
+  if (site === 'packeta') {
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !armed || e.repeat) return;
+      const m = packetaModal();
+      if (!m?.field || e.target !== m.field || m.field.value.trim()) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      confirmArmed();
+    }, true);
+  }
 
   const mount = () => { if (!host.isConnected) { document.documentElement.append(host); hint(); place(); } };
   mount();

@@ -1,12 +1,19 @@
 REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
 =================================================================
 
-Čo robí (verzia 1.7.2)
+Čo robí (verzia 1.8.0)
   • Políčko „Heslo“ (na Balíkove hore v strede, na Packete vľavo dole – dá sa
     potiahnuť za ⋮⋮ inam): napíš heslo, ktoré ti zákazník nadiktuje, a stlač Enter.
     6 znakov = SPS → prepne na Balíkovo, vpíše PIN a ukáže zásielku.
     5 znakov = Packeta → prepne na Packetu a vpíše ho do „Zadajte heslo“.
-    Výdaj potom potvrdzuješ ty. Esc políčko vymaže.
+    Esc políčko vymaže.
+    Enter = vydať: keď sa po hesle z políčka ukáže zásielka (SPS) alebo okno
+    „Chystáte sa vydať…“ (Packeta), políčko zazelená a napíše čo vydáš (aj dobierku /
+    sumu na úhradu). Ďalší Enter klikne „Potvrdenie doručenia“ (SPS) alebo „Vydať
+    zásielku / zásielky“ (Packeta; funguje aj Enter v prázdnom „Zapíšte ďalšie heslo“).
+    Ďalšie heslo Packety napísané do políčka sa pridá do toho istého okna.
+    Esc ponuku zruší. Stará zásielka, ktorá ostala na stránke, a zásielka otvorená
+    priamo v Balíkove / Packete (nie cez políčko) sa Enterom nevydá nikdy.
   • Výdaj zákazníkovi: po zadaní PIN ukáže vpravo dole, kde je zásielka uložená
     (sektor / stôl / pred stolom / Allegro), malú mapu, obal a poznámku.
     Pri balíkoch na stole a pred stolom ukáže veľké číslo, ktoré je napísané na balíku

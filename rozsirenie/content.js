@@ -934,6 +934,22 @@
   });
   // políčko „Heslo“ (heslo.js) posiela PIN SPS sem – vpíše ho a ukáže zásielku
   if (isTop) window.__regalUsePin = (pin) => resumePin(pin);
+  // … a pri „Enter = vydať“ sa pýta, čo je na stránke, a klikne „Potvrdenie doručenia“
+  if (isTop) {
+    window.__regalVydaj = {
+      info() {
+        const number = findNumber();
+        const btn = number ? findButtons(CONFIRM_RE)[0] : null;
+        return { number, cash: number ? findCash() : null, ready: Boolean(number && btn) };
+      },
+      confirm() {
+        const b = findButtons(CONFIRM_RE)[0];
+        if (!b) return false;
+        b.click();
+        return true;
+      },
+    };
+  }
 
   // po „Potvrdenie doručenia“ v Balíkove: počkáme na výsledok a pri úspechu zásielku odstránime z Regálu
   document.addEventListener('click', (e) => {
