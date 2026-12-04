@@ -305,6 +305,33 @@
     });
   } catch { /* nevadí */ }
 
+  // ---------------------------------------------------------------- ručne „Vydaná“ (keď Regál výdaj nespracoval sám)
+  let notice = null;   // { kind: 'ok' | 'err', text, number, backup, at }
+  async function markDeliveredManually(number) {
+    const lk = await send({ type: 'lookup', number });
+    const backup = lk?.ok ? lk.parcel : null;
+    const r = await send({ type: 'release', number });
+    if (!r?.ok) { notice = { kind: 'err', text: r?.error || 'Z Regálu sa ju nepodarilo odstrániť.', at: Date.now() }; render(); return; }
+    await markPin(number, 'delivered');
+    const removed = r.result?.status === 'released';
+    notice = { kind: 'ok', number, backup: removed ? backup : null, at: Date.now(),
+      text: removed ? `${fmt(number)} – vydaná ✓, odstránená z Regálu.` : `${fmt(number)} – vydaná ✓ (v Regáli už nebola).` };
+    render();
+    setTimeout(() => { if (!current) render(); }, 20500);
+  }
+  async function undoManual() {
+    const n = notice;
+    if (!n?.backup) return;
+    const r = await send({ type: 'restore', parcel: n.backup });
+    if (!r?.ok) { notice = { kind: 'err', text: r?.error || 'Zásielku sa nepodarilo vrátiť.', at: Date.now() }; render(); return; }
+    await markPin(n.number, 'shown');
+    notice = { kind: 'ok', text: `${fmt(n.number)} – vrátená do Regálu.`, at: Date.now() };
+    render();
+  }
+  const noticeHtml = () => (notice && Date.now() - notice.at < 20000
+    ? `<div class="msg ${notice.kind}">${esc(notice.text)}${notice.backup ? ' <span class="link" data-undo-manual>Späť</span>' : ''}</div>` : '');
+  const bindNotice = () => root.querySelector('[data-undo-manual]')?.addEventListener('click', undoManual);
+
   /** „Pokračovať“ / „Použiť“: vpíše PIN a zobrazí zásielku (inde na Balíkove najprv otvorí výdaj). */
   function resumePin(pin) {
     view = null;
@@ -483,6 +510,9 @@
     .h-info { flex: 1; min-width: 0; }
     .h-n { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .h-m { font-size: 12px; color: #4B5670; }
+    .h-btns { display: grid; gap: 4px; }
+    .pend .row { gap: 6px; } .pend .row .btn { padding-left: 4px; padding-right: 4px; font-size: 14px; }
+    .btn.deliv { border-color: #17845F; color: #17845F; }
   </style>
   <div class="card" part="card">
     <div class="head" data-toggle title="Zbaliť / rozbaliť">
@@ -570,8 +600,9 @@
         <div class="h-info"><div class="h-n">${x.number ? esc(fmt(x.number)) : '<i>číslo sa nezobrazilo</i>'}</div>
         <div class="h-m">${esc(when(x.at))} · ${ST[x.status] || ''}</div></div>
         <span class="pin">${esc(x.pin)}</span>
-        <span class="btn sm" data-use="${i}" title="Vpísať PIN a zobraziť zásielku">Použiť</span></div>`).join('');
-    return `<div class="msg"><b>Posledné PIN-y</b> <span class="muted">· iba v tomto počítači</span></div>
+        <span class="h-btns"><span class="btn sm" data-use="${i}" title="Vpísať PIN a zobraziť zásielku">Použiť</span>
+        ${x.status === 'shown' && x.number ? `<span class="btn sm deliv" data-deliv="${i}" title="Zásielku si zákazníkovi vydal – označí ju ako vydanú a odstráni z Regálu">Vydaná</span>` : ''}</span></div>`).join('');
+    return `${noticeHtml()}<div class="msg"><b>Posledné PIN-y</b> <span class="muted">· iba v tomto počítači</span></div>
       <div class="hist">${rows || '<div class="msg muted">Zatiaľ žiadne.</div>'}</div>
       <div class="row"><span class="btn" data-back>Späť</span><span class="btn" data-check-now title="Porovnať so skladom SPS teraz">Skontrolovať so skladom</span></div>`;
   }
@@ -610,6 +641,11 @@
           render();
         });
         root.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => resumePin(pinList[Number(b.dataset.use)].pin)));
+        root.querySelectorAll('[data-deliv]').forEach((b) => b.addEventListener('click', () => {
+          b.textContent = '…'; b.style.pointerEvents = 'none';
+          markDeliveredManually(pinList[Number(b.dataset.deliv)].number);
+        }));
+        bindNotice();
         return;
       }
       const pend = pendingPin();
@@ -620,11 +656,11 @@
           ${isStockPage() ? '' : '<div class="row"><span class="btn primary" data-check-open>Otvoriť sklad</span><span class="btn" data-check-later>Neskôr</span></div>'}
         </div>` : '';
       // nečinný stav: malý pruh = rozšírenie na stránke beží; dá sa aj ručne vyhľadať
-      body.innerHTML = `${dueHtml}${pend ? `<div class="pend">
+      body.innerHTML = `${noticeHtml()}${dueHtml}${pend ? `<div class="pend">
           <div class="pend-h">Nedokončený výdaj · ${esc(ago(pend.at))}</div>
           <div class="pend-n">${esc(fmt(pend.number))}</div>
           <div>PIN <span class="pin">${esc(pend.pin)}</span></div>
-          <div class="row"><span class="btn primary" data-resume>Pokračovať</span><span class="btn" data-dismiss title="Zákazník si zásielku nevzal">Nevydané</span></div>
+          <div class="row"><span class="btn primary" data-resume>Pokračovať</span><span class="btn deliv" data-delivered title="Zásielku si zákazníkovi vydal, len Regál to nezachytil – označí ju ako vydanú a odstráni z Regálu">Vydaná</span><span class="btn" data-dismiss title="Zákazník si zásielku nevzal">Nevydané</span></div>
         </div>` : ''}
         <div class="msg">Po zadaní PIN v Balíkove sa tu ukáže, kde je zásielka uložená.</div>
         <form class="row" data-manual><input data-manual-input placeholder="Číslo zásielky" style="flex:2;min-width:0;padding:8px 10px;border:1.5px solid #C3CBD6;border-radius:9px;font-size:14px">
@@ -637,6 +673,7 @@
       });
       root.querySelector('[data-manual-input]').addEventListener('keydown', (e) => e.stopPropagation(), true);
       root.querySelector('[data-hist]')?.addEventListener('click', () => { view = 'history'; card.classList.remove('mini'); render(); });
+      bindNotice();
       root.querySelector('[data-check-open]')?.addEventListener('click', () => {
         if (!openStockPage()) body.insertAdjacentHTML('afterbegin', '<div class="msg warn">Otvor v menu Balíkova „Aktuálny stav skladu“.</div>');
       });
@@ -645,6 +682,10 @@
       if (pend) {
         root.querySelector('[data-resume]').addEventListener('click', () => resumePin(pend.pin));
         root.querySelector('[data-dismiss]').addEventListener('click', () => markPin(pend.number, 'dismissed'));
+        root.querySelector('[data-delivered]').addEventListener('click', (e) => {
+          e.currentTarget.textContent = 'Odstraňujem…'; e.currentTarget.style.pointerEvents = 'none';
+          markDeliveredManually(pend.number);
+        });
         const id = `${pend.pin}|${pend.at}`;
         if (pendShown !== id) { pendShown = id; card.classList.remove('mini'); }
       }
