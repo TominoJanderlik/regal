@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Regál – kde je zásielka",
   "short_name": "Regál",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Regál na Balíkove a Packete: kde je zásielka, PIN-y, výdavok, podanie z mobilu a jedno políčko na heslo zákazníka.",
   "icons": {
     "16": "icons/icon-16.png",

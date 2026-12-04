@@ -18,6 +18,14 @@
 
   // ---------------------------------------------------------------- vpísanie na tejto stránke
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  /** Udalosť klávesu aj so starými kódmi (keyCode / which / charCode), ktoré čítajú staršie stránky. */
+  function keyEvent(type, ch) {
+    const up = ch.toUpperCase();
+    const code = /[0-9]/.test(ch) ? `Digit${ch}` : /[A-Z]/.test(up) && up.length === 1 ? `Key${up}` : '';
+    const kc = type === 'keypress' ? ch.charCodeAt(0) : up.charCodeAt(0);
+    // kódy treba dať priamo do udalosti – vlastnosti pridané neskôr stránka (iný „svet“ skriptov) nevidí
+    return new KeyboardEvent(type, { key: ch, code, keyCode: kc, which: kc, charCode: type === 'keypress' ? kc : 0, bubbles: true, cancelable: true });
+  }
   /** Napíše text do políčka po znakoch (stránka to vidí ako písanie z klávesnice). */
   function typeInto(inp, text) {
     inp.focus();
@@ -26,16 +34,17 @@
     let v = '';
     for (const ch of text) {
       v += ch;
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+      inp.dispatchEvent(keyEvent('keydown', ch));
+      inp.dispatchEvent(keyEvent('keypress', ch));
       setter.call(inp, v);
       inp.dispatchEvent(new InputEvent('input', { bubbles: true, data: ch, inputType: 'insertText' }));
-      inp.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+      inp.dispatchEvent(keyEvent('keyup', ch));
     }
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
   const shown = (el) => el && !el.disabled && el.type !== 'hidden' && el.getClientRects().length > 0;
   function packetaInput() {
-    const ins = [...document.querySelectorAll('input')].filter(shown);
+    const ins = [...document.querySelectorAll('input')].filter((i) => shown(i) && !i.closest('#regal-heslo-host'));
     return ins.find((i) => /zadajte\s+heslo/i.test(i.placeholder || ''))
       || ins.find((i) => /^(text|search)?$/.test(i.getAttribute('type') || '') && /zadajte\s+heslo/i.test(i.closest('form, div')?.parentElement?.textContent || ''))
       || null;
@@ -87,10 +96,6 @@
     .grip { cursor: grab; padding: 4px 2px 4px 6px; opacity: .55; font-size: 14px; letter-spacing: -2px; user-select: none; }
     .grip:active { cursor: grabbing; }
     b { font-size: 13px; font-weight: 700; }
-    input { width: 150px; height: 32px; border: 2px solid transparent; border-radius: 8px; padding: 0 10px; font: 700 19px ui-monospace, Consolas, monospace;
-      letter-spacing: 2px; color: #16203A; background: #fff; outline: none; }
-    input::placeholder { font: 400 13px 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; color: #8A93A6; }
-    input:focus { border-color: #6C8DFF; }
     .to { min-width: 118px; font-size: 12.5px; color: #B8C0D0; white-space: nowrap; }
     .to b { font-size: 13.5px; }
     .ok { color: #7BE0B0; font-weight: 700; } .err { color: #FFB4A8; font-weight: 600; white-space: normal; max-width: 260px; }
@@ -98,11 +103,30 @@
   </style>
   <div class="bar" title="Heslo zákazníka: 6 znakov = SPS (Balíkovo), 5 znakov = Packeta. Enter = vyhľadať.">
     <span class="grip" data-grip title="Potiahni a presuň">⋮⋮</span><b>Heslo</b>
-    <input data-in autocomplete="off" spellcheck="false" maxlength="14" placeholder="heslo zákazníka">
+    <slot></slot>
     <span class="to" data-to></span>
   </div>`;
   const bar = root.querySelector('.bar');
-  const inp = root.querySelector('[data-in]');
+  // Políčko je bežný prvok stránky (nie skrytý v tieni): stránka tak vie, že sa píše do políčka,
+  // a jej čítačka skenera si písmená nezoberie. Vzhľad je napevno, aby ho štýly stránky nezmenili.
+  const inp = document.createElement('input');
+  inp.setAttribute('data-in', '');
+  inp.setAttribute('autocomplete', 'off');
+  inp.setAttribute('spellcheck', 'false');
+  inp.setAttribute('aria-label', 'Heslo zákazníka – 5 znakov Packeta, 6 znakov SPS');
+  inp.maxLength = 14;
+  inp.placeholder = 'heslo';
+  const INP_CSS = 'all: initial; box-sizing: border-box; display: inline-block; width: 150px; height: 32px; margin: 0; padding: 0 10px; border-radius: 8px; '
+    + 'border: 2px solid BORDER; background: #fff; color: #16203A; font: 700 19px ui-monospace, Consolas, monospace; letter-spacing: 2px; '
+    + 'line-height: 28px; text-transform: none; box-shadow: none; outline: none; cursor: text; vertical-align: middle;';
+  const inpStyle = (focus) => inp.setAttribute('style', INP_CSS.replace('BORDER', focus ? '#6C8DFF' : '#fff'));
+  inpStyle(false);
+  inp.addEventListener('focus', () => inpStyle(true));
+  inp.addEventListener('blur', () => inpStyle(false));
+  // nápoveda v prázdnom políčku drobným svetlým písmom (aby nevyzerala ako napísané heslo)
+  const ph = document.createElement('style');
+  ph.textContent = "#regal-heslo-host > input::placeholder { font: 400 13px 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; color: #9AA3B5; opacity: 1; }";
+  host.append(ph, inp);
   const to = root.querySelector('[data-to]');
   let flashTimer = null;
 
@@ -124,6 +148,7 @@
   }
   async function go() {
     const pin = clean(inp.value);
+    if (!pin) return;
     const t = targetOf(pin);
     if (!t) { flash(`Heslo má ${PACKETA_LEN} znakov (Packeta) alebo ${SPS_LEN} (SPS) – toto má ${pin.length}.`, 'err'); return; }
     inp.value = '';
