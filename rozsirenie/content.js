@@ -891,6 +891,8 @@
     }
     if (msg?.type === 'usePin' && isTop) { resumePin(msg.pin); reply({ ok: true }); }
   });
+  // políčko „Heslo“ (heslo.js) posiela PIN SPS sem – vpíše ho a ukáže zásielku
+  if (isTop) window.__regalUsePin = (pin) => resumePin(pin);
 
   // po „Potvrdenie doručenia“ v Balíkove: počkáme na výsledok a pri úspechu zásielku odstránime z Regálu
   document.addEventListener('click', (e) => {

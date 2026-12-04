@@ -178,6 +178,36 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 // ------------------------------------------------------------------ správy
+// ------------------------------------------------------------------ políčko „Heslo“: prepnutie na Balíkovo / Packetu
+const HESLO_SITES = {
+  sps: { match: ['https://ps.sps-sro.sk/*'], open: 'https://ps.sps-sro.sk/shipment-delivery' },
+  packeta: { match: ['https://admin.packeta.com/*'], open: 'https://admin.packeta.com/' },
+};
+async function routePin(target, pin, from) {
+  const site = { ...HESLO_SITES, ...((await config()).hesloSites || {}) }[target];
+  if (!site || !pin) throw new Error('Neznámy cieľ');
+  const pending = { target, pin, at: Date.now() };
+  const tabs = await chrome.tabs.query({ url: site.match });
+  const sameWin = (t) => (t.windowId === from?.windowId ? 1 : 0);
+  tabs.sort((a, b) => (sameWin(b) - sameWin(a)) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)));
+  const tab = tabs[0];
+  if (!tab) {
+    await chrome.storage.local.set({ hesloPending: pending });
+    await chrome.tabs.create({ url: site.open, active: true, ...(from?.windowId != null ? { windowId: from.windowId } : {}) });
+    return;
+  }
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  try {
+    const r = await chrome.tabs.sendMessage(tab.id, { type: 'hesloApply', target, pin }, { frameId: 0 });
+    if (!r?.ok) throw new Error('bez odpovede');
+  } catch {
+    // karta je uspatá, načítava sa, alebo je v nej ešte stará verzia rozšírenia → heslo sa vpíše po načítaní
+    await chrome.storage.local.set({ hesloPending: pending });
+    if (tab.status !== 'loading') await chrome.tabs.reload(tab.id);
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     try {
@@ -191,6 +221,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             package_type: p.package_type, is_allegro: p.is_allegro, note: p.note, slot: p.slot ?? null, client_updated_at: new Date().toISOString() } } });
           return reply({ ok: res?.status === 'ok', error: res?.status !== 'ok' ? 'Zásielku sa nepodarilo vrátiť.' : undefined });
         }
+        case 'routePin': await routePin(msg.target, msg.pin, sender.tab); return reply({ ok: true });
         case 'queueNext': return reply({ ok: true, item: await queueNext() });
         case 'queueTake': return reply({ ok: true, taken: await queueTake(msg.id) });
         case 'queueReturn': await queueReturn(msg.id); return reply({ ok: true });
