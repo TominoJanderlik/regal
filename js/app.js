@@ -65,7 +65,9 @@ async function start() {
   renderAll();
   state.initPhoto?.();
   initScannerImport();
-  store.setSlotMode(localStorage.getItem(SLOT_MODE_KEY) || 'later');
+  document.body.classList.toggle('admin', ADMIN);
+  // čísla na stole / pred stolom sa prideľujú hneď pri ukladaní (iný režim iba v správcovskom režime)
+  store.setSlotMode(ADMIN ? (localStorage.getItem(SLOT_MODE_KEY) || 'now') : 'now');
   $('#numbering-btn').addEventListener('click', () => openNumbering());
   // odkaz z rozšírenia: …/regal/?q=ČÍSLO → rovno vyhľadá zásielku
   const q0 = new URLSearchParams(location.search).get('q');
@@ -154,17 +156,18 @@ function bindStatic() {
   }));
 
   // bočný panel (počítač) a počítadlá dňa
-  $$('.rail [data-rail]').forEach((b) => b.addEventListener('click', () => {
+  $$('[data-rail]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.rail;
-    if (a === 'map') { $('.map-panel').scrollIntoView({ behavior: 'smooth' }); map.fit(); }
-    if (a === 'list') { state.filter = 'all'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); $('#list').scrollTop = 0; }
+    if (a === 'map') { showView('map'); $('.map-panel').scrollIntoView({ behavior: 'smooth' }); }
+    if (a === 'list') { showView('list'); state.filter = 'all'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); $('#list').scrollTop = 0; }
+    if (a === 'prehlad') showView('prehlad');
     if (a === 'scan') startScanSeries();
     if (a === 'submit') startSubmitScan();
     if (a === 'label') openLabel();
     if (a === 'settings') openSettings();
   }));
   $('[data-kpi="stock"]').addEventListener('click', () => { state.filter = 'all'; renderFilters(); renderList(); });
-  $('[data-kpi="old"]').addEventListener('click', () => { state.filter = 'old'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); });
+  $('[data-kpi="floor"]').addEventListener('click', () => { showView('list'); state.filter = 'table'; renderFilters(); renderList(); });
   loadTodayEvents();
   setInterval(loadTodayEvents, 60000);
 
@@ -221,6 +224,22 @@ function renderAll() {
   renderDash();
 }
 
+// ---------------------------------------------------------------- zobrazenia: mapa / zásielky / denný prehľad
+function showView(v) {
+  const pre = v === 'prehlad';
+  document.body.dataset.view = pre ? 'prehlad' : 'map';
+  $('.view-prehlad').hidden = !pre;
+  if (pre) {
+    const fr = $('[data-prehlad-frame]');
+    if (!fr.src) fr.src = 'prehlad.html?embed=1';
+    else try { fr.contentWindow.location.reload(); } catch { /* nevadí */ }
+  }
+  $$('.rail [data-rail]').forEach((b) => {
+    const on = b.dataset.rail === v;
+    if (['map', 'list', 'prehlad'].includes(b.dataset.rail)) b.toggleAttribute('aria-current', on), on && b.setAttribute('aria-current', 'page');
+  });
+}
+
 // ---------------------------------------------------------------- počítadlá dňa a bočný panel
 const OLD_DAYS = 6;
 const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -255,7 +274,6 @@ function renderDash() {
   const c = store.counts();
   const start = dayStart().getTime();
   const placed = all.filter((p) => p.created_at && new Date(p.created_at).getTime() >= start).length;
-  const old = all.filter(isOld).length;
   const set = (k, v, sub) => {
     const el = $(`[data-kpi="${k}"]`);
     if (!el) return;
@@ -268,9 +286,7 @@ function renderDash() {
     .filter(([k]) => c[k]).map(([k, col]) => `<span style="flex:${c[k]};background:${col}" title="${esc(LOCATIONS[k].short)}: ${c[k]}"></span>`).join('');
   set('today', String(placed), 'v Regáli');
   set('delivered', today.delivered == null ? '–' : String(today.delivered), today.delivered == null ? '' : `SPS ${today.sps} · Packeta ${today.packeta}`);
-  set('old', String(old));
-  const oldEl = $('[data-kpi="old"]');
-  if (oldEl) oldEl.dataset.zero = old ? '0' : '1';
+  set('floor', `${c.table || 0} · ${c.front || 0}`, `ďalšie č. ${store.nextSlot('table')} / ${store.nextSlot('front')}`);
   const rc = $('[data-rail-count]'); if (rc) rc.textContent = String(all.length);
   const rt = (k, v) => { const e = $(`[data-rt="${k}"]`); if (e) e.textContent = v; };
   rt('placed', String(placed));
@@ -327,6 +343,8 @@ const slotBadge = (loc, slot) => `<span class="si-slot ${loc}">${slot ?? '–'}<
 
 // ---------------------------------------------------------------- „Očíslovať stôl“: čísla naraz pre balíky bez čísla
 const SLOT_MODE_KEY = 'regal.slotMode';
+// správcovský režim (úprava zón, fotka, video) – zapína sa v prehliadači: localStorage regal.admin = 1
+const ADMIN = (() => { try { return localStorage.getItem('regal.admin') === '1'; } catch { return false; } })();
 /** Balíky na stole / pred stolom bez čísla – stôl, potom pred stolom, zľava doprava. */
 function unnumbered() {
   const order = { table: 0, front: 1 };
@@ -406,8 +424,6 @@ function renderNumberingBtn() {
 function renderFilters() {
   const c = store.counts();
   const items = [['all', 'Všetky', c.all], ['table', 'Stôl', c.table], ['front', 'Pred stolom', c.front], ['shelf', 'Police', c.shelf], ['allegro', 'Allegro', c.allegro]];
-  const oldN = store.allParcels().filter(isOld).length;
-  if (oldN || state.filter === 'old') items.push(['old', 'Dlho ležia', oldN]);
   $('#filters').innerHTML = items.map(([k, label, n]) =>
     `<button type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} <b>${n || 0}</b></button>`).join('');
   $$('#filters button').forEach((b) => b.addEventListener('click', () => { state.filter = b.dataset.filter; renderFilters(); renderList(); }));
@@ -415,8 +431,7 @@ function renderFilters() {
 
 function renderList() {
   let list = store.allParcels();
-  if (state.filter === 'old') list = list.filter(isOld).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-  else if (state.filter !== 'all') list = list.filter((p) => p.location === state.filter);
+  if (state.filter !== 'all') list = list.filter((p) => p.location === state.filter);
   const q = normalize(state.query);
   if (q && q.length >= 3 && !store.getParcel(q)) list = list.filter((p) => p.tracking_number.includes(q));
   const ul = $('#list');
@@ -1064,7 +1079,7 @@ async function openSettings() {
         <div class="set-row"><button type="button" class="btn small" data-s="retry-failed">Skúsiť znova</button></div>` : ''}
       <div class="set-row"><button type="button" class="btn" data-s="sync">Synchronizovať teraz</button></div>
     </section>
-    <section class="set-sec">
+    ${ADMIN ? `<section class="set-sec">
       <h3>Pracovisko a mapa</h3>
       <p>Nahraj fotku miesta s policami a stolom a potom nastav zóny a sektory tak, aby sedeli s fotkou.</p>
       <div class="set-row">
@@ -1073,15 +1088,7 @@ async function openSettings() {
         <button type="button" class="btn" data-s="video">Sken pracoviska z videa</button>
       </div>
     </section>
-    <section class="set-sec">
-      <h3>Stôl a pred stolom – čísla na balíky</h3>
-      <p>Balíky na stole a pred stolom dostanú číslo, ktoré napíšeš fixkou na balík – stôl čiernou, pred stolom modrou (každé miesto má vlastné poradie 1, 2, 3…). Pri výdaji uvidíš, ktoré číslo hľadať.</p>
-      <div class="set-row">
-        <label class="radio"><input type="radio" name="slotmode" value="later"${store.getSlotMode() === 'later' ? ' checked' : ''}> Naraz neskôr (tlačidlo „Očíslovať stôl“)</label>
-        <label class="radio"><input type="radio" name="slotmode" value="now"${store.getSlotMode() === 'now' ? ' checked' : ''}> Hneď pri ukladaní</label>
-      </div>
-      <div class="set-row"><button type="button" class="btn" data-s="numbering">Očíslovať stôl</button></div>
-    </section>
+` : ''}
     <section class="set-sec">
       <h3>Podanie na Balíkovo</h3>
       <p>Zákazník prinesie balík na odoslanie: naskenuj ho mobilom a rozšírenie Regál na počítači vpíše číslo na Balíkove do „Príjem od zákazníka“.</p>
@@ -1089,13 +1096,12 @@ async function openSettings() {
     </section>
     <section class="set-sec">
       <h3>Štítok pre zásielku</h3>
-      <p>Keď kód zásielky nejde naskenovať: na mobile ťukni hore na ikonu tlačiarne a odfoť etiketu. Na počítači sa v okne <b>Regál – tlač štítkov</b> sám vytlačí nový štítok (Brother QL-700, 62 mm).</p>
-      <div class="set-row"><a class="btn" href="tlac.html" target="_blank" rel="noopener">Okno tlače štítkov (na počítači)</a></div>
+      <p>Keď kód zásielky nejde naskenovať: na mobile ťukni hore na ikonu tlačiarne a odfoť etiketu. Na počítači ho vytlačí program <b>Regál – tlač štítkov</b> (ikona tlačiarne pri hodinách, Brother QL-700, štítok 62 × 20 mm).</p>
     </section>
     <section class="set-sec">
       <h3>Denný prehľad</h3>
       <p>Čo prišlo od kuriérov, čo si vydal (aj hotovosť z dobierok) a čo sa podalo – po dňoch. Zapisuje ho rozšírenie Regál na počítači.</p>
-      <div class="set-row"><a class="btn" href="prehlad.html" target="_blank" rel="noopener">Otvoriť denný prehľad</a></div>
+      <div class="set-row"><button type="button" class="btn" data-s="prehlad">Otvoriť denný prehľad</button></div>
     </section>
     <section class="set-sec">
       <h3>Skener (príjem SPS)</h3>
@@ -1159,6 +1165,7 @@ async function openSettings() {
     if (a === 'import') $('[data-import-file]').click();
     if (a === 'scanner-import') { d.close(); openScanImport(); }
     if (a === 'submit-scan') { d.close(); startSubmitScan(); }
+    if (a === 'prehlad') { d.close(); showView('prehlad'); }
     if (a === 'numbering') { d.close(); openNumbering(); }
     if (a === 'export') exportBackup();
     if (a === 'fmt-add') {
@@ -1529,7 +1536,7 @@ function siRenderPlan() {
   const slots = planSlots(p.items);
   const statusText = (it, i) => (it.status === 'new' ? 'nová' : it.status === 'move' ? `presun z: ${it.from}` : 'už tam je')
     + (slots[i].slot ? ` · ${slots[i].keep ? '' : 'napíš '}č. ${slots[i].slot}` : '');
-  const typeSel = (it, i) => `<select data-si-type="${i}" aria-label="Obal"><option value="box"${it.package_type !== 'bag' ? ' selected' : ''}>Krabica</option><option value="bag"${it.package_type === 'bag' ? ' selected' : ''}>Sáčok</option></select>`;
+  const typeSel = () => '';   // zo skenera sa ukladá vždy ako krabica
   const placeOptions = [['', 'Neukladať'], ...SHELF_ORDER.map((s) => [`shelf:${s}`, `Polica ${s}`]), ['table:', 'Pracovný stôl'], ['front:', 'Pred stolom'], ['allegro:', 'Allegro polica']];
   const toSave = p.items.length;
   body.innerHTML = `
@@ -1588,14 +1595,14 @@ async function siSave() {
   saveBtn.disabled = true;
   // vybrané zásielky + zásielky bez miesta, ak im používateľ miesto zvolil
   const chosen = p.items
-    .map((it, i) => ({ ...it, on: $(`[data-si-on="${i}"]`, body)?.checked, package_type: $(`[data-si-type="${i}"]`, body)?.value || it.package_type }))
+    .map((it, i) => ({ ...it, on: $(`[data-si-on="${i}"]`, body)?.checked, package_type: 'box' }))
     .filter((it) => it.on);
   const unVal = $('[data-si-unplaced]', body)?.value || '';
   if (unVal) {
     const [location, sector] = unVal.split(':');
     for (const u of p.unplaced) {
       const ex = store.getParcel(u.number);
-      chosen.push({ number: u.number, location, sector: sector || null, package_type: ex?.package_type || 'box', note: ex?.note || '' });
+      chosen.push({ number: u.number, location, sector: sector || null, package_type: 'box', note: ex?.note || '' });
     }
   }
   const slots = planSlots(chosen);

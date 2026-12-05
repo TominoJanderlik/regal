@@ -4,6 +4,7 @@ import { rest, request, ApiError } from './api.js';
 import { getSession } from './auth.js';
 
 const $ = (s) => document.querySelector(s);
+if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');
 const main = $('[data-main]');
 const dayInput = $('[data-day]');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

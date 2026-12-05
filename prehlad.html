@@ -73,6 +73,10 @@
   .note { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; }
   .msg { background: var(--card); border-radius: 12px; padding: 18px; font-size: 17px; }
   .msg a { color: var(--action); font-weight: 700; }
+  html.embed .bar a[href="./"], html.embed .bar h1 { display: none; }
+  html.embed .bar .day { margin-right: auto; }
+  html.embed .bar { background: var(--paper); border-bottom: 0; }
+  html.embed body { background: transparent; }
   @media print {
     .bar { position: static; background: #fff; color: #000; border-bottom: 2px solid #000; }
     .bar button, .bar a, .day button { display: none; }

@@ -79,6 +79,7 @@ export class MapView {
     v.addEventListener('pointerup', (e) => this.onUp(e));
     v.addEventListener('pointercancel', (e) => this.onUp(e, true));
     v.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    v.addEventListener('contextmenu', (e) => e.preventDefault());
     v.addEventListener('dblclick', (e) => { if (this.mode === 'view') this.zoomAt(e.clientX, e.clientY, this.s * 1.8, true); });
     v.addEventListener('keydown', (e) => {
       if (e.key === '+' || e.key === '=') this.zoomBy(1.4);
@@ -172,6 +173,9 @@ export class MapView {
   apply(animate = false) {
     this.stage.classList.toggle('animate', Boolean(animate));
     this.stage.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.s})`;
+    // počas pohybu GPU vrstva (plynulé), po zastavení sa mapa prekreslí ostro v novej mierke
+    this.stage.classList.add('moving');
+    clearTimeout(this.mvT); this.mvT = setTimeout(() => this.stage.classList.remove('moving'), animate ? 520 : 160);
     this.stage.style.setProperty('--inv', String(1 / this.s));
     this.overlay.style.setProperty('--inv', String(1 / this.s));
     if (this.h.onZoom) this.h.onZoom(this.s);
@@ -224,6 +228,19 @@ export class MapView {
     this.panning = false;
     this.drag = null;
     const target = e.target.closest?.('[data-drag]');
+    // podržanie balíka na stole / pred stolom (myšou aj prstom) → presun potiahnutím
+    clearTimeout(this.holdT);
+    const holdEl = this.mode === 'view' && !target ? e.target.closest?.('[data-hold]') : null;
+    if (holdEl) {
+      const pid = e.pointerId;
+      this.holdT = setTimeout(() => {
+        if (!this.pointers.has(pid) || this.tapCancelled || this.pointers.size !== 1) return;
+        this.drag = { kind: 'parcel', number: holdEl.dataset.hold, el: holdEl, moved: false, held: true };
+        this.tapCancelled = true;
+        holdEl.classList.add('lifted');
+        try { navigator.vibrate?.(25); } catch { /* nevadí */ }
+      }, 380);
+    }
     // presúvať sa dá IBA vybraná zásielka na stole / pred stolom → iná sa nechtiac nevyberie
     if (this.mode === 'view' && target?.dataset.drag === 'parcel') {
       this.drag = { kind: 'parcel', number: target.dataset.number, el: target, moved: false };
@@ -275,7 +292,7 @@ export class MapView {
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
-    if (Math.hypot(p.x - p.sx, p.y - p.sy) > TAP_SLOP) this.tapCancelled = true;
+    if (Math.hypot(p.x - p.sx, p.y - p.sy) > TAP_SLOP) { this.tapCancelled = true; if (!this.drag) clearTimeout(this.holdT); }
 
     if (this.pinch && this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
@@ -319,6 +336,9 @@ export class MapView {
   onUp(e, cancelled = false) {
     const p = this.pointers.get(e.pointerId);
     this.pointers.delete(e.pointerId);
+    clearTimeout(this.holdT);
+    if (this.drag?.held) this.drag.el.classList.remove('lifted');
+    if (this.drag?.held && !this.drag.moved) { this.drag = null; return; }
     if (this.pointers.size < 2) this.pinch = null;
     if (!p) return;
     const wasTap = !cancelled && !this.tapCancelled && performance.now() - p.t < 700 && this.pointers.size === 0;
@@ -590,6 +610,7 @@ export class MapView {
         'data-numbers': list.map((p) => p.tracking_number).join(','),
         'data-key': key,
         'data-drag': draggable ? 'parcel' : null,
+        'data-hold': floor && !draggable && this.mode === 'view' ? p0.tracking_number : null,
         'data-number': draggable ? p0.tracking_number : null,
         'aria-label': single ? `Zásielka ${p0.tracking_number}` : `${list.length} zásielky v ${p0.location === 'allegro' ? 'Allegro polici' : p0.sector}`,
         tabindex: this.mode === 'view' ? '0' : '-1',
