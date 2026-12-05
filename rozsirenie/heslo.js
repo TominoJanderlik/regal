@@ -84,7 +84,19 @@
     const n = m.nums.length || 1;
     return { key: `pk:${m.nums.join(',') || 'okno'}`, cod: !m.paid,
       text: `Packeta · ${n} ${plural(n)} · ${m.paid ? 'zaplatené' : `<b class="cod">na úhradu ${esc(m.due)} – vybral si?</b>`}`,
-      go: () => { m.btn.click(); return true; } };
+      go: () => { m.btn.click(); logPacketa(m); return true; } };
+  }
+  /** Výdaj na Packete do denného prehľadu Regálu – keď okno výdaja do 4 s zmizne (výdaj prešiel). */
+  function logPacketa(m) {
+    const amount = m.paid ? null : Number(String(m.due).replace(/[^\d,.-]/g, '').replace(',', '.'));
+    const started = Date.now();
+    const iv = setInterval(() => {
+      if (!packetaModal()) {
+        clearInterval(iv);
+        chrome.runtime.sendMessage({ type: 'logEvent', kind: 'delivery', site: 'packeta',
+          data: { numbers: m.nums, cash: Number.isFinite(amount) && amount > 0 ? amount : null, due: m.paid ? null : m.due } }).catch(() => {});
+      } else if (Date.now() - started > 4000) clearInterval(iv);
+    }, 300);
   }
   function markOpened() {
     opened = { at: Date.now(), before: readyInfo()?.key || null };

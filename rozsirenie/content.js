@@ -313,6 +313,7 @@
     const r = await send({ type: 'release', number });
     if (!r?.ok) { notice = { kind: 'err', text: r?.error || 'Z Regálu sa ju nepodarilo odstrániť.', at: Date.now() }; render(); return; }
     await markPin(number, 'delivered');
+    logDelivery(number, null, true);
     const removed = r.result?.status === 'released';
     notice = { kind: 'ok', number, backup: removed ? backup : null, at: Date.now(),
       text: removed ? `${fmt(number)} – vydaná ✓, odstránená z Regálu.` : `${fmt(number)} – vydaná ✓ (v Regáli už nebola).` };
@@ -776,6 +777,7 @@
     if (btn.hasAttribute('disabled')) return;
     btn.setAttribute('disabled', '');
     btn.textContent = 'Odstraňujem…';
+    logDelivery(current, cash, true);
     await doRelease(false);
   }
 
@@ -792,9 +794,15 @@
   const OK_RE = /(úspešn|uspesn|bola\s+(úspešne\s+)?(doručen|vydan|odovzdan|prevzat)|doručenie\s+(bolo\s+)?potvrden|zásielka\s+(bola\s+)?vydan)/i;
   const ERR_RE = /(chyb|error|nepodaril|zlyhal|neplatn|povinn|mus[ií]te|je\s+potrebn|vyplňte|označte|nie\s+je\s+možn|nemožno|neočakávan)/i;
   let confirmWatch = null;
+  /** Záznam výdaja do denného prehľadu Regálu (dobierka = suma na vybratie, inak null). */
+  function logDelivery(number, cashVal, manual = false) {
+    if (!number) return;
+    send({ type: 'logEvent', kind: 'delivery', site: 'sps', data: { numbers: [number], cash: cashVal > 0 ? cashVal : null, ...(manual ? { manual: true } : {}) } });
+  }
   function watchConfirm(number) {
     confirmWatch?.stop();
     const started = Date.now(), path = location.pathname;
+    const cashAt = current === number ? (cash ?? findCash()) : findCash();
     let okSeen = false, errSeen = false, goneAt = 0;
     const look = (t) => { if (!t) return; t = t.slice(0, 600); if (ERR_RE.test(t)) errSeen = true; else if (OK_RE.test(t)) okSeen = true; };
     const mo = new MutationObserver((muts) => {
@@ -814,18 +822,19 @@
       else if (okSeen) verdict = 'ok';
       else if (goneAt && Date.now() - goneAt > 1200 && location.pathname === path && !loginShown) verdict = 'ok';
       else if (Date.now() - started > 15000) verdict = 'unknown';
-      if (verdict) { stop(); onConfirmResult(number, verdict); }
+      if (verdict) { stop(); onConfirmResult(number, verdict, cashAt); }
     }, 300);
     function stop() { mo.disconnect(); clearInterval(iv); confirmWatch = null; sessionStorage.removeItem('regal-confirm'); }
     confirmWatch = { stop };
   }
 
-  async function onConfirmResult(number, verdict) {
+  async function onConfirmResult(number, verdict, cashAt = null) {
     const mine = current === number && state;
     if (mine) state.watching = false;
     if (verdict === 'error') { if (mine) state.awaitRelease = false; render(); return; }   // Balíkovo nahlásilo chybu → nič neodstraňujeme
     if (verdict === 'unknown') { render(); return; }                                     // neisté → tlačidlo „Vydaná? Odstrániť z Regálu“
     markPin(number, 'delivered');
+    logDelivery(number, cashAt);
     if (!mine || !state.ok || !state.parcel || state.released) { if (mine) state.awaitRelease = false; render(); return; }
     await doRelease(true);
   }

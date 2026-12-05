@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#16203A">
+<title>Regál – denný prehľad</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family: 'Barlow'; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-ext-400-normal.woff2) format('woff2'); unicode-range: U+0100-02AF, U+1E00-1EFF; }
+  @font-face { font-family: 'Barlow'; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
+  @font-face { font-family: 'Barlow'; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-ext-600-normal.woff2) format('woff2'); unicode-range: U+0100-02AF, U+1E00-1EFF; }
+  @font-face { font-family: 'Barlow'; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-600-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
+  @font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url(fonts/barlow-latin-ext-700-normal.woff2) format('woff2'); unicode-range: U+0100-02AF, U+1E00-1EFF; }
+  @font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url(fonts/barlow-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
+  :root { --paper: #E7EBF0; --card: #fff; --ink: #16203A; --ink-2: #4B5670; --ink-3: #7B849A; --line: #C3CBD6; --action: #1F4FD8;
+    --ok: #17845F; --danger: #C62F2F; --warn: #B26A00; --signal: #FFC21A; --sps: #EC832E; --packeta: #BA1B02;
+    --f: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--f); color: var(--ink); background: var(--paper); font-size: 16px; }
+  .bar { position: sticky; top: 0; z-index: 2; background: var(--ink); color: #fff; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  .bar h1 { margin: 0 auto 0 0; font-size: 19px; font-weight: 700; letter-spacing: .01em; }
+  .bar h1 span { opacity: .7; font-weight: 600; }
+  .day { display: flex; align-items: center; gap: 6px; }
+  .day input { font: 600 16px var(--f); padding: 6px 8px; border-radius: 8px; border: 0; }
+  .bar button, .bar a { font: 700 15px var(--f); border: 0; border-radius: 9px; padding: 8px 12px; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; text-decoration: none; }
+  .bar button:hover, .bar a:hover { background: rgba(255,255,255,.24); }
+  .bar .print { background: var(--signal); color: var(--ink); }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .tile { background: var(--card); border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 0 rgba(22,32,58,.06), 0 8px 24px -14px rgba(22,32,58,.35); }
+  .tile .k { font-size: 13px; color: var(--ink-2); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .tile .v { font-size: 30px; font-weight: 700; line-height: 1.15; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .s { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+  section { background: var(--card); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 0 rgba(22,32,58,.06), 0 8px 24px -14px rgba(22,32,58,.35); }
+  section h2 { margin: 0 0 10px; font-size: 18px; }
+  .empty { color: var(--ink-3); font-size: 15px; }
+  .rc { border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; }
+  .rc summary { list-style: none; cursor: pointer; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .rc summary::-webkit-details-marker { display: none; }
+  .rc summary::before { content: '▸'; color: var(--ink-3); }
+  .rc[open] summary::before { content: '▾'; }
+  .rc .t { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rc .c { font-weight: 700; }
+  .flag { font-size: 13px; font-weight: 700; border-radius: 6px; padding: 1px 7px; }
+  .flag.miss { background: #FBE3E1; color: var(--danger); } .flag.extra { background: #FFF1D6; color: var(--warn); } .flag.ok { background: #E3F4EC; color: var(--ok); }
+  .nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 18px; padding: 0 12px 12px 30px; font-size: 15px; }
+  .nums div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed #E1E6EC; padding: 3px 0; }
+  .nums code { font: 600 14px ui-monospace, Consolas, monospace; }
+  .nums .p { color: var(--ink-2); white-space: nowrap; } .nums .p.gone { color: var(--ok); } .nums .p.none { color: var(--ink-3); }
+  .sub { font-size: 14px; font-weight: 700; color: var(--ink-2); padding: 0 12px 4px 30px; }
+  .sub.miss { color: var(--danger); } .sub.extra { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th { text-align: left; font-size: 13px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; padding: 4px 8px; border-bottom: 2px solid var(--line); }
+  td { padding: 6px 8px; border-bottom: 1px solid #E6EAF0; vertical-align: top; }
+  td.num, td.cash { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.cash { text-align: right; font-weight: 700; } th.cash { text-align: right; }
+  td code { font: 600 14px ui-monospace, Consolas, monospace; }
+  .site { font-weight: 700; font-size: 13px; border-radius: 6px; padding: 1px 7px; color: #fff; }
+  .site.sps { background: var(--sps); } .site.packeta { background: var(--packeta); }
+  .muted { color: var(--ink-3); font-size: 13px; }
+  .note { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; }
+  .msg { background: var(--card); border-radius: 12px; padding: 18px; font-size: 17px; }
+  .msg a { color: var(--action); font-weight: 700; }
+  @media print {
+    .bar { position: static; background: #fff; color: #000; border-bottom: 2px solid #000; }
+    .bar button, .bar a, .day button { display: none; }
+    .day input { border: 0; padding: 0; font-size: 18px; }
+    body { background: #fff; } main { padding: 8px 0; }
+    .tile, section { box-shadow: none; border: 1px solid #999; break-inside: avoid; }
+    .rc { break-inside: avoid; } .rc .nums { display: grid !important; }
+    details > :not(summary) { display: block; }
+  }
+</style>
+</head>
+<body>
+  <header class="bar">
+    <h1>Regál <span>· denný prehľad</span></h1>
+    <div class="day">
+      <button type="button" data-prev title="Predošlý deň">◀</button>
+      <input type="date" data-day aria-label="Deň">
+      <button type="button" data-next title="Ďalší deň">▶</button>
+      <button type="button" data-today>Dnes</button>
+    </div>
+    <button type="button" class="print" data-print>Tlačiť</button>
+    <a href="./">Späť do Regálu</a>
+  </header>
+  <main data-main><div class="msg">Načítavam…</div></main>
+  <script type="module" src="js/prehlad.js"></script>
+</body>
+</html>

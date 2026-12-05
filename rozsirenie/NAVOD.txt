@@ -1,7 +1,7 @@
 REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
 =================================================================
 
-Čo robí (verzia 1.8.0)
+Čo robí (verzia 1.9.0)
   • Políčko „Heslo“ (na Balíkove hore v strede, na Packete vľavo dole – dá sa
     potiahnuť za ⋮⋮ inam): napíš heslo, ktoré ti zákazník nadiktuje, a stlač Enter.
     6 znakov = SPS → prepne na Balíkovo, vpíše PIN a ukáže zásielku.
@@ -36,6 +36,20 @@ REGÁL – rozšírenie pre Microsoft Edge (funguje aj v Google Chrome)
     odkliknúť vydanie?): „Dokončiť výdaj“ alebo „Nevydaná, ostáva“. Po „Hotovo“
     zmaže PIN-y staršie ako 7 dní (bez kontroly najneskôr po 3 týždňoch).
     Kedykoľvek aj ručne: Posledné PIN-y → „Skontrolovať so skladom“.
+  • Príjem od kuriéra PODĽA SKENU: najprv všetko naskenuj do Regálu (malé skenerom
+    do políc → v Regáli „Načítať zo skenera“, veľké mobilom na stôl). Potom otvor
+    Príjem od kuriéra: čo je v Regáli, sa samo zaškrtne (aj nižšie v zozname, aj
+    keď niečo doskenuješ neskôr). Panel ukáže „Sken do Regálu: 30 z 32“, ktoré
+    CHÝBAJÚ (ostanú nezaškrtnuté) a ktoré sú naskenované, ale NIE SÚ na zozname.
+    V riadkoch vpravo: zelený pásik = v Regáli (myš ukáže miesto), červený = chýba.
+    Čo sám odškrtneš, znova nezaškrtne; „Zaškrtnúť presne naskenované“ vráti stav.
+  • Heslo kuriéra: v okne „Potvrdenie zásielok od kuriéra“ ho prvýkrát napíš sám –
+    po „Potvrdiť“ si ho rozšírenie zapamätá pre toho kuriéra (len v tomto počítači)
+    a nabudúce ho po výbere kuriéra vyplní. „Potvrdiť“ klikáš ty.
+  • Denný prehľad (Regál → Menu → Denný prehľad, alebo v ikone rozšírenia): príjmy
+    od kuriérov (čas, kuriér, zásielky s miestom, čo chýbalo / bolo navyše), výdaje
+    SPS a Packety s hotovosťou z dobierok, podania – po dňoch. Zapisuje to toto
+    rozšírenie (výdaj Packety len cez políčko Heslo).
   • Príjem od kuriéra: dole v strede panel – balíky zoskupené podľa kuriéra (číslo
     kuriéra posiela Balíkovo v údajoch, v tabuľke ho neukazuje). Kuriéra raz
     pomenuješ („pomenovať“, napr. KURTN7). Pri skupine je počet a „Zaškrtnúť“ –

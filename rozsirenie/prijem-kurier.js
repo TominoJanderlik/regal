@@ -1,5 +1,8 @@
-// Regál – Príjem od kuriéra: zistí, ktorý kuriér priniesol ktorú zásielku (ak to Balíkovo posiela v údajoch),
-// inak zoskupí zoznam podľa času. Ukáže počty a tlačidlá na zaškrtnutie. „Prijať“ a heslo robí používateľ.
+// Regál – Príjem od kuriéra:
+//  • porovná zoznam s Regálom – čo je naskenované, sa samo zaškrtne; ukáže, čo chýba a čo je navyše,
+//  • zistí, ktorý kuriér priniesol ktorú zásielku (ak to Balíkovo posiela v údajoch), inak zoskupí podľa času,
+//  • v okne „Potvrdenie zásielok od kuriéra“ vyplní zapamätané heslo kuriéra (len v tomto počítači),
+//  • po prijatí zapíše príjem do denného prehľadu Regálu. „Prijať“ a „Potvrdiť“ kliká používateľ.
 // Zoznam na Balíkove drží v stránke iba riadky, ktoré vidno – pri zaškrtávaní sa preto zoznam sám posunie.
 (() => {
   if (window.top !== window || window.__regalPrijem) return;
@@ -229,6 +232,147 @@
     sc.scrollTop = start; await sleep(STEP_MS);
   }
 
+  // ---------------------------------------------------------------- porovnanie so skenom v Regáli
+  let reg = null;              // { inRegal: Map číslo → riadok Regálu, extra: [riadky], at, error }
+  let regBusy = false, regKey = '', sweptAll = false;
+  const autoDone = new Set();  // čo už rozšírenie samo zaškrtlo (keď to odškrtneš, znova to nezaškrtne)
+  const sinceIso = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return new Date(Math.max(d.getTime(), Date.now() - 4 * 3600e3)).toISOString(); };
+  const placeText = (r) => (!r ? '' : r.location === 'shelf' ? (r.sector || 'polica') : r.location === 'table' ? `Stôl${r.slot ? ` č. ${r.slot}` : ''}`
+    : r.location === 'front' ? `Pred stolom${r.slot ? ` č. ${r.slot}` : ''}` : r.location === 'allegro' ? 'Allegro' : r.location);
+  async function refreshRegal(force = false) {
+    if (regBusy || busy || !known.size) return;
+    const numbers = [...known.keys()].sort();
+    const k = numbers.join(',');
+    if (!force && reg && k === regKey && Date.now() - reg.at < 8000) return;
+    regBusy = true;
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'prijemRegal', numbers, since: sinceIso() });
+      if (!r?.ok) throw new Error(r?.error || 'Regál neodpovedá.');
+      reg = { inRegal: new Map(Object.entries(r.inRegal || {})), extra: r.recent || [], at: Date.now(), error: null };
+      regKey = k;
+    } catch (e) {
+      reg = { inRegal: reg?.inRegal || new Map(), extra: reg?.extra || [], at: Date.now(), error: String(e.message || e) };
+    } finally { regBusy = false; dirty = true; }
+    if (!reg.error) autoTick();
+  }
+  /** Naskenované zásielky zo zoznamu sa samy zaškrtnú (každá raz). */
+  async function autoTick() {
+    if (busy || !reg || reg.error) return;
+    if (!fromServer && !sweptAll && known.size && scroller(rows()[0]?.row)) {
+      // bez zoznamu zo servera najprv prejdem celý zoznam, aby som poznal všetky riadky
+      busy = true;
+      try { known = new Map(); await sweep(async () => rows().forEach(note)); sweptAll = true; } finally { busy = false; }
+      refreshRegal(true);
+      return;
+    }
+    const want = [...known.values()].filter((r) => reg.inRegal.has(r.number) && !r.checked && !autoDone.has(r.number)).map((r) => r.number);
+    if (!want.length) return;
+    want.forEach((n) => autoDone.add(n));
+    const target = new Set(want);
+    await applyChecks((n) => (target.has(n) ? true : undefined), 'Zaškrtávam naskenované…');
+  }
+  function scanHtml() {
+    if (!known.size) return '';
+    if (!reg) return '<div class="scan">Porovnávam s Regálom…</div>';
+    if (reg.error) return `<div class="scan bad">Regál: ${esc(reg.error)}${/prihl/i.test(reg.error) ? ' – prihlás sa v ikone rozšírenia.' : ''}</div>`;
+    const all = [...known.values()];
+    const inR = all.filter((r) => reg.inRegal.has(r.number));
+    const miss = all.filter((r) => !reg.inRegal.has(r.number));
+    const extra = fromServer || sweptAll ? reg.extra.filter((x) => !known.has(x.tracking_number)) : [];
+    const few = (arr, f) => arr.slice(0, 8).map(f).join(', ') + (arr.length > 8 ? ` a ďalšie ${arr.length - 8}` : '');
+    if (!inR.length) {
+      return `<div class="scan"><div><b>Sken do Regálu:</b> z tohto zoznamu zatiaľ nič.</div>
+        <div>Naskenuj zásielky do Regálu (malé skenerom → v Regáli „Načítať zo skenera“, veľké mobilom) – tu sa potom samy zaškrtnú.</div>
+        ${extra.length ? `<div class="extra"><b>Naskenované, ale nie sú na zozname (${extra.length}):</b> ${few(extra, (x) => `${esc(x.tracking_number)} (${esc(placeText(x))})`)}</div>` : ''}</div>`;
+    }
+    return `<div class="scan ${miss.length || extra.length ? 'bad' : 'good'}" data-scan>
+      <div><b>Sken do Regálu: ${inR.length} z ${all.length}</b>${miss.length ? '' : ' ✓ všetko naskenované'} – naskenované sa zaškrtnú samy.</div>
+      ${miss.length ? `<div class="miss"><b>Chýbajú v Regáli (${miss.length}):</b> ${few(miss, (r) => esc(r.number))} – nenaskenované, alebo ich kuriér nedoniesol. Ostanú nezaškrtnuté.</div>` : ''}
+      ${extra.length ? `<div class="extra"><b>Naskenované, ale nie sú na zozname (${extra.length}):</b> ${few(extra, (x) => `${esc(x.tracking_number)} (${esc(placeText(x))})`)} – preklep pri skene, alebo sem nepatria.</div>` : ''}
+      <span class="btn" data-scan-only title="Zaškrtne naskenované a odškrtne ostatné">Zaškrtnúť presne naskenované</span></div>`;
+  }
+
+  // ---------------------------------------------------------------- heslo kuriéra v okne „Potvrdenie zásielok od kuriéra“
+  let pwds = {};               // číslo kuriéra → heslo (len v tomto počítači)
+  chrome.storage.local.get('courierPasswords').then((r) => { pwds = r.courierPasswords || {}; }).catch(() => {});
+  const MODAL_RE = /potvrdenie\s+z[aá]sielok\s+od\s+kuri[eé]ra/i;
+  const visibleEl = (el) => el && el.getClientRects().length > 0;
+  function courierModal() {
+    const cands = [...document.querySelectorAll('[role="dialog"], mat-dialog-container, .mat-dialog-container, .mat-mdc-dialog-container, .cdk-overlay-pane, .modal')];
+    const m = cands.find((el) => visibleEl(el) && MODAL_RE.test(el.innerText || ''));
+    if (!m) return null;
+    const pw = [...m.querySelectorAll('input')].find((i) => visibleEl(i) && (i.type === 'password'
+      || /heslo/i.test(`${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.name || ''} ${i.id || ''} ${i.closest('mat-form-field, .mat-mdc-form-field, label')?.innerText || ''}`)));
+    const sel = m.querySelector('select');
+    const ms = sel ? null : m.querySelector('mat-select, .mat-select, .mat-mdc-select, [role="combobox"]');
+    const courier = String(sel ? sel.selectedOptions[0]?.textContent || '' : ms?.innerText || '').replace(/\s+/g, ' ').trim();
+    const confirm = [...m.querySelectorAll('button, [role="button"]')].find((b) => /potvrdi/i.test(b.innerText || ''));
+    return { m, pw, courier, confirm };
+  }
+  const courierChosen = (t) => /\d{8,}|\s-\s/.test(t);
+  const courierKey = (t) => t.match(/\b(\d{8,})\b/)?.[1] || t.toUpperCase();
+  const courierName = (t) => t.match(/-\s*([A-Z0-9]{3,})\s*$/i)?.[1]?.toUpperCase() || t;
+  const pwSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  function setVal(inp, v) {
+    pwSetter.call(inp, v);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  let filledFor = null;
+  function fillCourierPassword() {
+    const cm = courierModal();
+    if (!cm?.pw) { filledFor = null; return; }
+    if (!cm.pw.dataset.regalWatch) {
+      cm.pw.dataset.regalWatch = '1';
+      cm.pw.addEventListener('input', (e) => { if (e.isTrusted) cm.pw.dataset.regalFilled = ''; });
+    }
+    if (!courierChosen(cm.courier)) return;
+    const key = courierKey(cm.courier);
+    if (filledFor === key) return;
+    const ours = cm.pw.dataset.regalFilled === '1';
+    if (pwds[key] && (!cm.pw.value || ours)) { setVal(cm.pw, pwds[key]); cm.pw.dataset.regalFilled = '1'; }
+    else if (ours) { setVal(cm.pw, ''); cm.pw.dataset.regalFilled = ''; }
+    filledFor = key;
+  }
+  setInterval(() => { if (onPage()) fillCourierPassword(); }, 400);
+
+  // ---------------------------------------------------------------- záznam príjmu do denného prehľadu
+  let pendingReceipt = null;
+  try {
+    const p = JSON.parse(sessionStorage.getItem('regal-receipt') || 'null');
+    if (p && Date.now() - p.at < 90000) pendingReceipt = p;
+  } catch { /* nevadí */ }
+  document.addEventListener('click', (e) => {
+    if (!onPage()) return;
+    const cm = courierModal();
+    if (!cm?.confirm || !cm.confirm.contains(e.target)) return;
+    const chosen = courierChosen(cm.courier);
+    if (chosen && cm.pw?.value) { pwds[courierKey(cm.courier)] = cm.pw.value; chrome.storage.local.set({ courierPasswords: pwds }).catch(() => {}); }
+    const all = [...known.values()];
+    const numbers = all.filter((r) => r.checked).map((r) => r.number);
+    if (!numbers.length) return;
+    const ok = reg && !reg.error;
+    pendingReceipt = {
+      at: Date.now(), courier: chosen ? courierName(cm.courier) : (cm.courier || ''), numbers,
+      missing: ok ? all.filter((r) => !reg.inRegal.has(r.number)).map((r) => r.number) : [],
+      extra: ok && (fromServer || sweptAll) ? reg.extra.filter((x) => !known.has(x.tracking_number)).map((x) => x.tracking_number) : [],
+    };
+    try { sessionStorage.setItem('regal-receipt', JSON.stringify(pendingReceipt)); } catch { /* nevadí */ }
+  }, true);
+  /** Príjem prešiel, keď okno zmizlo a prijaté zásielky už nie sú v zozname. */
+  function checkReceipt() {
+    const p = pendingReceipt;
+    if (!p) return;
+    const drop = () => { pendingReceipt = null; try { sessionStorage.removeItem('regal-receipt'); } catch { /* nevadí */ } };
+    if (Date.now() - p.at > 90000) { drop(); return; }
+    if (Date.now() - p.at < 1500 || courierModal()) return;
+    const still = p.numbers.filter((n) => known.has(n)).length;
+    const okMsg = /[úu]spe[sš]n\S*\s+(boli\s+)?prijat|boli\s+(úspešne\s+)?prijat/i.test(document.body?.innerText || '');
+    if (still > p.numbers.length * 0.2 && !okMsg) return;
+    drop();
+    chrome.runtime.sendMessage({ type: 'logEvent', kind: 'receipt', site: 'sps', data: { courier: p.courier, numbers: p.numbers, missing: p.missing, extra: p.extra } }).catch(() => {});
+  }
+
   // ---------------------------------------------------------------- panel
   const host = document.createElement('div');
   host.id = 'regal-prijem-host';
@@ -251,6 +395,9 @@
     .note { font-size: 12.5px; color: #4B5670; line-height: 1.4; }
     .ok { color: #17845F; font-weight: 600; } .warn { color: #9A5B00; font-weight: 600; }
     .link { cursor: pointer; font-size: 12px; color: #1F4FD8; font-weight: 600; text-decoration: underline; }
+    .scan { padding: 8px 10px; border-radius: 9px; font-size: 13px; line-height: 1.45; display: grid; gap: 4px; background: #EEF1F4; }
+    .scan.good { background: #E3F4EC; } .scan.bad { background: #FDF0EC; }
+    .scan .miss { color: #A3261A; } .scan .extra { color: #7A4B00; } .scan .btn { justify-self: start; margin-top: 2px; }
   </style>
   <div class="card">
     <div class="head" data-toggle><b>Regál</b><span>príjem od kuriéra</span><span data-sum style="flex:0"></span></div>
@@ -306,19 +453,25 @@
 
   function tick(force = false) {
     if (busy) return;
-    if (!onPage()) { if (host.isConnected) host.remove(); known = new Map(); return; }
+    if (!onPage()) { if (host.isConnected) host.remove(); known = new Map(); reg = null; sweptAll = false; autoDone.clear(); return; }
     const list = rows();
     refresh(list);
     const a = analyze(new Set(known.keys()));
     // farebné označenie riadkov podľa kuriéra (riadky, ktoré sú práve v stránke)
     const keys = [...new Set([...a.courierOf.values()].map((c) => c.key))];
+    const regOk = reg && !reg.error;
     for (const r of list) {
       const c = courierFor(a, r.number);
-      const shadow = c ? `inset 5px 0 0 ${c.none ? NONE_ROW : colorOf(c, keys.indexOf(c.key))}` : '';
+      const inR = regOk ? reg.inRegal.get(r.number) : null;
+      const shadow = [c ? `inset 5px 0 0 ${c.none ? NONE_ROW : colorOf(c, keys.indexOf(c.key))}` : '',
+        regOk ? `inset -7px 0 0 ${inR ? '#17845F' : '#D62E14'}` : ''].filter(Boolean).join(', ');
       if (r.row.style.boxShadow !== shadow) r.row.style.boxShadow = shadow;
-      r.row.title = c ? `Kuriér: ${c.label}${c.none ? ' (bez skenu v Balíkove)' : ''}` : '';
+      r.row.title = [c ? `Kuriér: ${c.label}${c.none ? ' (bez skenu v Balíkove)' : ''}` : '',
+        regOk ? (inR ? `V Regáli: ${placeText(inR)}` : 'V Regáli chýba – nenaskenovaná') : ''].filter(Boolean).join(' · ');
     }
-    const key = `${[...known.values()].map((r) => `${r.number}:${r.checked ? 1 : 0}:${r.time}`).join(',')}|${responses.length}|${a.field}|${fromServer}|${noneName}|${JSON.stringify(names)}`;
+    checkReceipt();
+    refreshRegal();
+    const key = `${[...known.values()].map((r) => `${r.number}:${r.checked ? 1 : 0}:${r.time}`).join(',')}|${responses.length}|${a.field}|${fromServer}|${noneName}|${JSON.stringify(names)}|${reg?.at}`;
     if (!force && !dirty && key === lastKey) return;
     dirty = false; lastKey = key;
     if (!host.isConnected) document.documentElement.append(host);
@@ -338,11 +491,15 @@
     } else {
       head = `<div class="note">Zoznam zo servera som nezachytil – skús vľavo v menu znova kliknúť na <b>Príjem od kuriéra</b>. Zatiaľ sú skupiny podľa času (medzera viac ako ${GAP_MIN} min = iný kuriér).</div>`;
     }
-    body.innerHTML = `${head}
+    body.innerHTML = `${scanHtml()}${head}
       ${groups.map((g, i) => `<div class="g"><span class="t">${g.label} · ${g.items.length} ${plural(g.items.length)}${g.extra}</span>
         <span class="n">${g.items.filter((r) => r.checked).length}/${g.items.length}</span>
         <span class="btn primary" data-check="${i}">Zaškrtnúť</span><span class="btn" data-uncheck="${i}">Zrušiť</span></div>`).join('') || '<div class="note">V zozname nie sú žiadne zásielky.</div>'}
-      <div class="note" data-status>Potom klikni <b>Prijať</b>, vyber kuriéra a zadaj jeho heslo.</div>`;
+      <div class="note" data-status>Potom klikni <b>Prijať</b> a vyber kuriéra – heslo sa vyplní samo (prvýkrát ho napíš, zapamätá sa). Nakoniec <b>Potvrdiť</b>.</div>`;
+    body.querySelector('[data-scan-only]')?.addEventListener('click', () => {
+      if (!reg || reg.error) return;
+      applyChecks((n) => reg.inRegal.has(n), 'Zaškrtávam naskenované…');
+    });
     body.querySelectorAll('[data-name]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.name;
       const v = prompt(`Ako sa volá kuriér č. ${id}? (napr. JUDINY, JANGAM, KURTN7)`, names[id] || '');
@@ -363,29 +520,21 @@
     body.querySelectorAll('[data-uncheck]').forEach((b) => b.addEventListener('click', () => setGroup(groups[+b.dataset.uncheck], false)));
   }
 
-  /** Zaškrtne / zruší celú skupinu – aj riadky, ku ktorým treba v zozname posunúť. */
-  async function setGroup(g, on) {
-    if (!g || busy) return;
+  /**
+   * Prejde zoznam (aj riadky, ku ktorým treba posunúť) a nastaví políčka: want(číslo) → true / false / undefined (nechať).
+   * Zásielky, ku ktorým sa nedalo dostať, ostanú, ako boli.
+   */
+  async function applyChecks(want, msg = 'Zaškrtávam…') {
+    if (busy) return;
     busy = true;
     card.classList.add('busy');
     const st = body.querySelector('[data-status]');
-    if (st) st.innerHTML = '<span class="warn">Zaškrtávam… zoznam sa sám posúva, chvíľu počkaj.</span>';
+    if (st) st.innerHTML = `<span class="warn">${esc(msg)} Zoznam sa sám posúva, chvíľu počkaj.</span>`;
     try {
-      let target = new Set(g.items.map((r) => r.number));
-      if (!fromServer) {
-        // bez zoznamu zo servera najprv prejdem celý zoznam, aby som poznal všetky riadky a ich čas
-        const before = known;
-        known = new Map();
-        await sweep(async () => rows().forEach(note));
-        if (!known.size) known = before;
-        const a = analyze(new Set(known.keys()));
-        const ng = makeGroups(a).find((x) => x.id === g.id) || makeGroups(a).find((x) => x.items.some((r) => target.has(r.number)));
-        if (ng) target = new Set(ng.items.map((r) => r.number));
-      }
       const clicked = new Set();
       await sweep(async () => {
-        for (let k = 0; k < 100; k++) {
-          const r = rows().find((x) => target.has(x.number) && x.checkbox.checked !== on && !clicked.has(x.number));
+        for (let k = 0; k < 150; k++) {
+          const r = rows().find((x) => { const w = want(x.number); return w !== undefined && x.checkbox.checked !== w && !clicked.has(x.number); });
           if (!r) break;
           clicked.add(r.number);
           r.checkbox.click();
@@ -393,13 +542,31 @@
         }
         rows().forEach(note);
       });
-      // zásielky, ku ktorým sa nedalo dostať, ostanú, ako boli
     } finally {
       busy = false;
       card.classList.remove('busy');
       dirty = true;
       tick(true);
     }
+  }
+  /** Zaškrtne / zruší celú skupinu kuriéra. */
+  async function setGroup(g, on) {
+    if (!g || busy) return;
+    let target = new Set(g.items.map((r) => r.number));
+    if (!fromServer) {
+      // bez zoznamu zo servera najprv prejdem celý zoznam, aby som poznal všetky riadky a ich čas
+      busy = true;
+      try {
+        const before = known;
+        known = new Map();
+        await sweep(async () => rows().forEach(note));
+        if (!known.size) known = before; else sweptAll = true;
+      } finally { busy = false; }
+      const a = analyze(new Set(known.keys()));
+      const ng = makeGroups(a).find((x) => x.id === g.id) || makeGroups(a).find((x) => x.items.some((r) => target.has(r.number)));
+      if (ng) target = new Set(ng.items.map((r) => r.number));
+    }
+    await applyChecks((n) => (target.has(n) ? on : undefined), on ? 'Zaškrtávam…' : 'Ruším…');
   }
   setInterval(() => tick(), 1200);
   setTimeout(() => tick(true), 500);

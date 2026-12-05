@@ -126,6 +126,34 @@ async function release(number) {
   return res;
 }
 
+// ------------------------------------------------------------------ príjem od kuriéra: čo už je naskenované v Regáli
+const NUM_OK = /^[A-Z0-9]{5,40}$/;
+async function prijemRegal(numbers, since) {
+  const list = [...new Set((numbers || []).map((n) => String(n).toUpperCase()).filter((n) => NUM_OK.test(n)))];
+  const cols = 'tracking_number,location,sector,slot,created_at,client_updated_at';
+  const inRegal = {};
+  for (let i = 0; i < list.length; i += 60) {
+    const rows = await api(`/rest/v1/regal_parcels?select=${cols}&tracking_number=in.(${list.slice(i, i + 60).join(',')})`);
+    for (const r of rows || []) inRegal[r.tracking_number] = r;
+  }
+  let recent = [], accepted = [];
+  if (since) {
+    const s = encodeURIComponent(since);
+    [recent, accepted] = await Promise.all([
+      api(`/rest/v1/regal_parcels?select=${cols}&created_at=gte.${s}&order=created_at.desc&limit=300`),
+      api(`/rest/v1/regal_events?select=data&kind=eq.receipt&at=gte.${s}&limit=200`),
+    ]);
+  }
+  const acc = new Set((accepted || []).flatMap((e) => e.data?.numbers || []));
+  return { inRegal, recent: (recent || []).filter((r) => !acc.has(r.tracking_number)) };
+}
+
+// ------------------------------------------------------------------ záznamy dňa (denný prehľad v Regáli)
+async function logEvent(kind, site, data) {
+  if (!['receipt', 'delivery', 'submit'].includes(kind)) throw new Error('Neznámy záznam');
+  await api('/rest/v1/regal_events', { method: 'POST', body: { kind, site: site || null, at: new Date().toISOString(), data: data || {} } });
+}
+
 // ------------------------------------------------------------------ podanie: fronta čísel naskenovaných mobilom
 const QUEUE = '/rest/v1/regal_submit_queue';
 let lastCleanup = 0;
@@ -221,6 +249,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             package_type: p.package_type, is_allegro: p.is_allegro, note: p.note, slot: p.slot ?? null, client_updated_at: new Date().toISOString() } } });
           return reply({ ok: res?.status === 'ok', error: res?.status !== 'ok' ? 'Zásielku sa nepodarilo vrátiť.' : undefined });
         }
+        case 'prijemRegal': return reply({ ok: true, ...(await prijemRegal(msg.numbers, msg.since)) });
+        case 'logEvent': await logEvent(msg.kind, msg.site, msg.data); return reply({ ok: true });
         case 'routePin': await routePin(msg.target, msg.pin, sender.tab); return reply({ ok: true });
         case 'queueNext': return reply({ ok: true, item: await queueNext() });
         case 'queueTake': return reply({ ok: true, taken: await queueTake(msg.id) });

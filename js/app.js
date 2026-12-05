@@ -994,6 +994,11 @@ async function openSettings() {
       <div class="set-row"><button type="button" class="btn" data-s="submit-scan">Skenovať podanie</button></div>
     </section>
     <section class="set-sec">
+      <h3>Denný prehľad</h3>
+      <p>Čo prišlo od kuriérov, čo si vydal (aj hotovosť z dobierok) a čo sa podalo – po dňoch. Zapisuje ho rozšírenie Regál na počítači.</p>
+      <div class="set-row"><a class="btn" href="prehlad.html" target="_blank" rel="noopener">Otvoriť denný prehľad</a></div>
+    </section>
+    <section class="set-sec">
       <h3>Skener (príjem SPS)</h3>
       <p>Na policiach naskenuj štítok police a potom balíky. Pri počítači pripoj skener cez USB a načítaj ich do Regálu.</p>
       <div class="set-row">

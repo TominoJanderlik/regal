@@ -97,6 +97,19 @@
   // ---------------------------------------------------------------- výsledok príjmu na Balíkove
   // úspech: „Zásielka SK… bola úspešne prijatá, je uložená v sklade odberného miesta.“
   const OK_RE = /bola\s+úspešne\s+prijat/i;
+  // každé úspešné podanie (aj písané rukou) → denný prehľad Regálu, každé číslo raz
+  let submitted;
+  try { submitted = new Set(JSON.parse(sessionStorage.getItem('regal-podane') || '[]')); } catch { submitted = new Set(); }
+  function logSubmits() {
+    for (const l of pageLines()) {
+      if (!OK_RE.test(l)) continue;
+      const num = (l.match(/[A-Za-z0-9]+/g) || []).find((t) => t.length >= 10 && t === t.toUpperCase() && (t.match(/\d/g) || []).length >= 4);
+      if (!num || submitted.has(num)) continue;
+      submitted.add(num);
+      try { sessionStorage.setItem('regal-podane', JSON.stringify([...submitted].slice(-200))); } catch { /* nevadí */ }
+      chrome.runtime.sendMessage({ type: 'logEvent', kind: 'submit', site: 'sps', data: { number: num } }).catch(() => {});
+    }
+  }
   const ERR_RE = /(chyb|nepodaril|neexistuj|nenájden|nebola\s+nájden|neplatn|nie\s+je\s+možn|nemožno|už\s+bola|zlyhal)/i;
   const pageLines = () => (document.body.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
   function outcome(w) {
@@ -114,6 +127,7 @@
     const page = onPage();
     if (!page) { if (host.isConnected) host.remove(); delete document.documentElement.dataset.regalPodanie; return; }
     document.documentElement.dataset.regalPodanie = '1';
+    logSubmits();
     if (!host.isConnected) document.documentElement.append(host);
     const inp = field();
     if (!inp) return;
