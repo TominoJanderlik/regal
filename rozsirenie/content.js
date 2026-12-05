@@ -427,6 +427,74 @@
     }
     return set;
   }
+  // ---------------------------------------------------------------- lehota uloženia (Aktuálny stav skladu)
+  // Pri zásielke je číslo dní do konca lehoty, záporné = po lehote. Pošleme ho do Regálu (ukáže „Na vrátenie“).
+  const EXP_KEY = /expir|lehot|dn[íi]\b|days?|zost[aá]v|remain|deadline|storage|ulo[žz]/i;
+  const DAYS_TXT = /^([+\-−–]?)\s*(\d{1,3})\s*(?:d|dn[íi]|dni|deň|dňa|days?)?\.?$/i;
+  const parseDays = (s) => { const m = String(s).trim().match(DAYS_TXT); return m ? (m[1] && m[1] !== '+' ? -1 : 1) * Number(m[2]) : null; };
+  const todayUtc = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  function dateDays(v) {
+    const s = String(v).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    let t = m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : null;
+    if (t == null && (m = s.match(/^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})/))) t = Date.UTC(+m[3], m[2] - 1, +m[1]);
+    return t == null ? null : Math.round((t - todayUtc()) / 864e5);
+  }
+  const expDiag = { headers: [], keys: [] };
+  function stockExpiry() {
+    const out = new Map();
+    // 1) tabuľka na stránke: stĺpec podľa nadpisu (alebo triedy bunky), inak bunka so záporným číslom
+    for (const { number, el } of scanNumbers()) {
+      const row = el.closest('tr, [role="row"], mat-row, .mat-row, .mat-mdc-row');
+      if (!row || SENT.test(text(row))) continue;
+      const cells = [...row.children];
+      const table = row.closest('table, [role="grid"], [role="table"], mat-table, .mat-table, .mat-mdc-table');
+      const heads = table ? [...table.querySelectorAll('th, [role="columnheader"], mat-header-cell, .mat-header-cell, .mat-mdc-header-cell')].map(text) : [];
+      if (heads.length && !expDiag.headers.length) expDiag.headers = heads.slice(0, 20);
+      let d = null;
+      const hi = heads.findIndex((h) => EXP_KEY.test(h) && !/podan|pridan|prijat/i.test(h));
+      if (hi >= 0 && cells[hi]) d = parseDays(text(cells[hi])) ?? dateDays(text(cells[hi]));
+      if (d == null) for (const c of cells) if (EXP_KEY.test(c.className || '')) { d = parseDays(text(c)); if (d != null) break; }
+      if (d == null) for (const c of cells) { const s = text(c); if (/^[\-−–]\d{1,3}$/.test(s)) { d = parseDays(s); break; } }
+      if (d != null) out.set(number, d);
+    }
+    // 2) údaje stránky (JSON), keď tabuľka lehotu neukazuje
+    for (const r of recentJson) {
+      walkObjs(r.data, (o) => {
+        const vals = Object.values(o).filter((x) => typeof x === 'string');
+        const nums = vals.map(normalize).filter(isParcel);
+        if (!nums.length) return;
+        if (!expDiag.keys.length) expDiag.keys = Object.keys(o).slice(0, 40);
+        let d = null;
+        for (const [k, v] of Object.entries(o)) {
+          if (!EXP_KEY.test(k) || /created|insert|accept|prijat|podan/i.test(k)) continue;
+          if (typeof v === 'number' && Number.isInteger(v) && Math.abs(v) < 400 && /day|dn|remain|zost/i.test(k)) { d = v; break; }
+          if (typeof v === 'string') { d = dateDays(v) ?? (/day|dn|remain|zost/i.test(k) ? parseDays(v) : null); if (d != null) break; }
+        }
+        if (d != null) for (const n of nums) if (!out.has(n)) out.set(n, d);
+      });
+    }
+    return out;
+  }
+  let expSent = { sig: '', at: 0 };
+  async function maybeSendExpiry() {
+    if (!isTop || !isStockPage()) return;
+    const m = stockExpiry();
+    const items = [...m].map(([n, d]) => ({ n, d }));
+    const sig = JSON.stringify(items);
+    if (sig === expSent.sig && Date.now() - expSent.at < 10 * 60e3) return;
+    if (!items.length && Date.now() - expSent.at < 60e3) return;
+    expSent = { sig, at: Date.now() };
+    const info = { at: Date.now(), found: items.length, expired: items.filter((x) => x.d < 0).length, headers: expDiag.headers, keys: expDiag.keys };
+    if (items.length) {
+      const r = await send({ type: 'setExpiry', items });
+      info.updated = r?.ok ? r.updated : null;
+      info.error = r?.ok ? null : r?.error || null;
+    }
+    try { await chrome.storage.local.set({ expiryInfo: info }); } catch { /* nevadí */ }
+  }
+  setInterval(() => { if (document.visibilityState === 'visible') maybeSendExpiry(); }, 4000);
+
   function maybeRunCheck() {
     if (!isTop || current || !(checkDue() || checkRun?.manual)) return;
     if (!isStockPage()) return;

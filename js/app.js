@@ -41,6 +41,7 @@ async function start() {
   bindStatic();
   map = new MapView($('#map'), {
     onSelect: (numbers) => onMapSelect(numbers),
+    isExpired: (p) => (store.daysLeft(p) ?? 1) < 0,
     onPlace: (pt) => (state.quick ? onQuickTap(pt) : onPlaceTap(pt)),
     onMove: (number, pt) => onMarkerMoved(number, pt),
     onZoom: (s) => { $('#zoom-level').textContent = `${Math.round(s * 100)} %`; },
@@ -156,10 +157,10 @@ function bindStatic() {
   }));
 
   // bočný panel (počítač) a počítadlá dňa
-  $$('[data-rail]').forEach((b) => b.addEventListener('click', () => {
+  $$('[data-rail]').forEach((b) => b.addEventListener('click', (e) => {
     const a = b.dataset.rail;
     if (a === 'map') { showView('map'); $('.map-panel').scrollIntoView({ behavior: 'smooth' }); }
-    if (a === 'list') { showView('list'); state.filter = 'all'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); $('#list').scrollTop = 0; }
+    if (a === 'list') { showView('list'); state.filter = e.target.closest('[data-rail-ret]') ? 'return' : 'all'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); $('#list').scrollTop = 0; }
     if (a === 'prehlad' || a === 'prijem' || a === 'navod') showView(a);
     if (a === 'scan') startScanSeries();
     if (a === 'submit') startSubmitScan();
@@ -368,6 +369,7 @@ function renderDash() {
   set('delivered', today.delivered == null ? '–' : String(today.delivered), today.delivered == null ? '' : `SPS ${today.sps} · Packeta ${today.packeta}`);
   set('floor', `${c.table || 0} · ${c.front || 0}`, `ďalšie č. ${store.nextSlot('table')} / ${store.nextSlot('front')}`);
   const rc = $('[data-rail-count]'); if (rc) rc.textContent = String(all.length);
+  const rr = $('[data-rail-ret]'); if (rr) { const n = store.counts().ret; rr.hidden = !n; rr.textContent = String(n); }
   const rt = (k, v) => { const e = $(`[data-rt="${k}"]`); if (e) e.textContent = v; };
   rt('placed', String(placed));
   rt('delivered', today.delivered == null ? '–' : String(today.delivered));
@@ -504,30 +506,44 @@ function renderNumberingBtn() {
 function renderFilters() {
   const c = store.counts();
   const items = [['all', 'Všetky', c.all], ['table', 'Stôl', c.table], ['front', 'Pred stolom', c.front], ['shelf', 'Police', c.shelf], ['allegro', 'Allegro', c.allegro]];
+  if (c.ret || state.filter === 'return') items.push(['return', 'Na vrátenie', c.ret]);
   $('#filters').innerHTML = items.map(([k, label, n]) =>
-    `<button type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} <b>${n || 0}</b></button>`).join('');
+    `<button type="button" data-filter="${k}"${k === 'return' ? ' class="f-return"' : ''} aria-pressed="${state.filter === k}">${label} <b>${n || 0}</b></button>`).join('');
   $$('#filters button').forEach((b) => b.addEventListener('click', () => { state.filter = b.dataset.filter; renderFilters(); renderList(); }));
+}
+
+/** Štítok lehoty SPS: po lehote / končí dnes / zajtra. */
+function expiryBadge(p, long = false) {
+  const d = store.daysLeft(p);
+  if (d == null || d > 1) return long && d != null ? `<span class="chip">Lehota ešte ${d} ${d < 5 ? 'dni' : 'dní'}</span>` : '';
+  const t = d < 0 ? `Po lehote ${-d} ${-d === 1 ? 'deň' : -d < 5 ? 'dni' : 'dní'} – vrátiť` : d === 0 ? 'Lehota končí dnes' : 'Lehota končí zajtra';
+  return long ? `<span class="chip exp ${d < 0 ? 'bad' : 'warn'}">${t}</span>` : `<span class="exp ${d < 0 ? 'bad' : 'warn'}">${d < 0 ? `po lehote ${-d} d` : d === 0 ? 'končí dnes' : 'končí zajtra'}</span> · `;
+}
+function expiryNote() {
+  const at = store.expirySeenAt();
+  return `Lehoty sa načítajú z Balíkova, keď otvoríš <b>Aktuálny stav skladu</b>${at ? ` (naposledy ${esc(dateFmt.format(new Date(at)))})` : ' – zatiaľ sa nenačítali'}.`;
 }
 
 function renderList() {
   let list = store.allParcels();
-  if (state.filter !== 'all') list = list.filter((p) => p.location === state.filter);
+  if (state.filter === 'return') list = list.filter((p) => (store.daysLeft(p) ?? 1) <= 0).sort((a, b) => store.daysLeft(a) - store.daysLeft(b));
+  else if (state.filter !== 'all') list = list.filter((p) => p.location === state.filter);
   const q = normalize(state.query);
   if (q && q.length >= 3 && !store.getParcel(q)) list = list.filter((p) => p.tracking_number.includes(q));
   const ul = $('#list');
   if (!list.length) {
     const any = store.allParcels().length;
-    ul.innerHTML = `<li class="empty">${any ? 'V tomto filtri nie je žiadna zásielka.' : 'Zatiaľ tu nie je žiadna zásielka.'}
+    ul.innerHTML = `<li class="empty">${state.filter === 'return' ? `Žiadna zásielka nie je po lehote. ${expiryNote()}` : any ? 'V tomto filtri nie je žiadna zásielka.' : 'Zatiaľ tu nie je žiadna zásielka.'}
       ${any ? '' : '<br><button type="button" class="btn primary" data-empty-add>Pridať prvú zásielku</button>'}</li>`;
     $('[data-empty-add]', ul)?.addEventListener('click', () => openAdd());
     return;
   }
-  ul.innerHTML = list.slice(0, 500).map((p) => `
+  ul.innerHTML = (state.filter === 'return' ? `<li class="exp-note">${expiryNote()}</li>` : '') + list.slice(0, 500).map((p) => `
     <li><button type="button" class="prow" data-n="${esc(p.tracking_number)}" aria-current="${state.selected === p.tracking_number}">
       <span class="bar loc-${p.location}"></span>
       <span class="num">${esc(formatNumber(p.tracking_number))}</span>
       <span class="tag${p.slot ? ` slot-${p.location}` : ''}">${p.location === 'shelf' ? esc(p.sector) : p.slot ? `č.${p.slot}` : ''}</span>
-      <span class="where">${esc(locText(p))} · ${PACKAGE_TYPES[p.package_type]?.label || 'Krabica'}${p._pending ? ' · <span class="pend">čaká na odoslanie</span>' : ''}</span>
+      <span class="where">${expiryBadge(p)}${esc(locText(p))} · ${PACKAGE_TYPES[p.package_type]?.label || 'Krabica'}${p._pending ? ' · <span class="pend">čaká na odoslanie</span>' : ''}</span>
     </button></li>`).join('');
   $$('.prow', ul).forEach((b) => b.addEventListener('click', () => {
     const p = store.getParcel(b.dataset.n);
@@ -651,6 +667,7 @@ function renderResult() {
       <span class="chip">${PACKAGE_TYPES[p.package_type]?.label || 'Krabica'}</span>
       ${p.is_allegro ? '<span class="chip allegro">Allegro</span>' : ''}
       ${p.created_at ? `<span class="chip">Pridaná ${esc(dateFmt.format(new Date(p.created_at)))}</span>` : ''}
+      ${expiryBadge(p, true)}
     </div>
     ${p.note ? `<p class="res-note">${esc(p.note)}</p>` : ''}
     <div class="res-state" data-state="${v.state}" role="status">${esc(verifyText)}</div>

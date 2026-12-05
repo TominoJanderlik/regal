@@ -611,7 +611,7 @@ export class MapView {
       let rot = 0;
       if (floor) { for (const ch of p0.tracking_number) rot = (rot * 31 + ch.charCodeAt(0)) % 997; rot = (rot % 13) - 6; }
       const b = el('button', {
-        class: `marker loc-${p0.location}${isSel ? ' selected' : ''}${isFound ? ' found' : ''}${single ? '' : ' cluster'}${list.some((p) => p._pending) ? ' pending' : ''}${single && p0.package_type === 'bag' ? ' bag' : ''}${draggable ? ' draggable' : ''}${floor ? ` parcel size-${p0.size || 'm'}${p0.slot ? ' has-slot' : ''}` : ''}`,
+        class: `marker loc-${p0.location}${isSel ? ' selected' : ''}${isFound ? ' found' : ''}${single ? '' : ' cluster'}${list.some((p) => p._pending) ? ' pending' : ''}${single && p0.package_type === 'bag' ? ' bag' : ''}${draggable ? ' draggable' : ''}${floor ? ` parcel size-${p0.size || 'm'}${p0.slot ? ' has-slot' : ''}` : ''}${list.some((p) => this.h.isExpired?.(p)) ? ' expired' : ''}`,
         type: 'button',
         style: `left:${x * 100}%;top:${y * 100}%${floor ? `;--rot:${rot}deg` : ''}`,
         'data-numbers': list.map((p) => p.tracking_number).join(','),

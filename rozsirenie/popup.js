@@ -78,6 +78,21 @@ $('#disable').addEventListener('click', async () => {
 const ST = { shown: 'nedokončený', delivered: 'vydaná ✓', dismissed: 'nevydaná' };
 const fmtNum = (n) => (/^SK\d[0-9A-Z]{15}$/.test(n) ? `${n.slice(0, 6)} ${n.slice(6, 12)} ${n.slice(12)}` : n);
 const escH = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function renderExpiry() {
+  const { expiryInfo: x } = await chrome.storage.local.get('expiryInfo');
+  const el = $('#exp');
+  if (!x) { el.textContent = 'Otvor na Balíkove „Aktuálny stav skladu“ – lehoty sa pošlú do Regálu.'; return; }
+  const when = new Date(x.at).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (x.error) { el.className = 'err'; el.textContent = `${when}: nepodarilo sa uložiť (${x.error}).`; return; }
+  if (!x.found) {
+    el.className = 'err';
+    el.textContent = `${when}: v sklade som lehotu pri zásielkach nenašiel. Pošli Claudovi screenshot stránky skladu.${x.headers?.length ? ` Stĺpce: ${x.headers.join(', ')}` : ''}`;
+    return;
+  }
+  el.className = 'ok';
+  el.textContent = `${when}: ${x.found} zásielok s lehotou, ${x.expired} po lehote.`;
+}
+
 async function renderPins() {
   const { pins = [] } = await chrome.storage.local.get('pins');
   const list = pins.filter((x) => x?.pin && Date.now() - x.at < 21 * 864e5);
@@ -91,4 +106,4 @@ async function renderPins() {
   }));
 }
 
-refresh().then(renderPins);
+refresh().then(renderPins).then(renderExpiry);

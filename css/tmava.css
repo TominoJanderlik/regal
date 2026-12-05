@@ -329,3 +329,15 @@ body[data-view="prijem"] .kpis, body[data-view="prijem"] .layout, body[data-view
   body[data-view="list"] .prow { background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; height: 100%; }
   body[data-view="list"] .prow:hover { border-color: var(--signal); }
 }
+
+/* lehota uloženia SPS (z Aktuálny stav skladu) */
+.exp { font-weight: 700; }
+.exp.bad { color: #FF8A8A; } .exp.warn { color: var(--signal); }
+.chip.exp.bad { background: rgba(255, 90, 90, .16); color: #FF9E9E; border-color: rgba(255, 90, 90, .4); }
+.chip.exp.warn { background: rgba(255, 194, 26, .14); color: var(--signal); border-color: rgba(255, 194, 26, .4); }
+#filters .f-return b { color: #FF8A8A; }
+#filters .f-return[aria-pressed="true"] { background: #FF6B6B; color: #16203A; border-color: #FF6B6B; }
+#filters .f-return[aria-pressed="true"] b { color: inherit; }
+.plist li.exp-note { grid-column: 1 / -1; padding: 6px 8px 10px; color: var(--ink-2); font-size: .9rem; border: 0; }
+.ri-ret { background: #FF6B6B !important; color: #16203A !important; margin-right: 4px; }
+.marker.expired .marker-dot::after { content: ''; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #FF5A5A; border: 2px solid #0B1120; }

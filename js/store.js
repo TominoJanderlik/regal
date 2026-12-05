@@ -8,7 +8,7 @@ import { getUser, getSession } from './auth.js';
 import { getConfig, SYNC_INTERVAL_MS, FULL_RECONCILE_MS } from './config.js';
 import { defaultZones } from './geometry.js';
 
-const COLS = 'id,tracking_number,location,x,y,sector,package_type,is_allegro,note,workspace_id,client_updated_at,server_updated_at,created_at,slot,size';
+const COLS = 'id,tracking_number,location,x,y,sector,package_type,is_allegro,note,workspace_id,client_updated_at,server_updated_at,created_at,slot,size,expires_on,expiry_seen_at';
 const WS_COLS = 'id,name,photo_path,photo_hash,photo_width,photo_height,zones,client_updated_at,server_updated_at';
 const OVERLAP_MS = 60_000;
 const RELEASED_KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -40,9 +40,25 @@ export function allParcels() {
   return [...parcels.values()].sort((a, b) => t(b.created_at || b.client_updated_at) - t(a.created_at || a.client_updated_at));
 }
 export function counts() {
-  const c = { all: 0, table: 0, front: 0, shelf: 0, allegro: 0 };
-  for (const p of parcels.values()) { c.all++; c[p.location] = (c[p.location] || 0) + 1; }
+  const c = { all: 0, table: 0, front: 0, shelf: 0, allegro: 0, ret: 0 };
+  for (const p of parcels.values()) {
+    c.all++; c[p.location] = (c[p.location] || 0) + 1;
+    const d = daysLeft(p); if (d != null && d <= 0) c.ret++;
+  }
   return c;
+}
+/** Dní do konca úložnej lehoty SPS (záporné = po lehote), null = lehota nie je známa. */
+export function daysLeft(p) {
+  if (!p?.expires_on) return null;
+  const [y, m, d] = String(p.expires_on).slice(0, 10).split('-').map(Number);
+  const now = new Date();
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+}
+/** Kedy rozšírenie naposledy načítalo lehoty zo skladu SPS. */
+export function expirySeenAt() {
+  let max = null;
+  for (const p of parcels.values()) if (p.expiry_seen_at && (!max || p.expiry_seen_at > max)) max = p.expiry_seen_at;
+  return max;
 }
 export function getWorkspace() { return workspace; }
 export function getPhotoUrl() { return photoUrl; }
@@ -167,6 +183,8 @@ export async function saveParcel(input) {
     client_updated_at: iso(ts),
     created_at: existing?.created_at || iso(ts),
     server_updated_at: existing?.server_updated_at || null,
+    expires_on: existing?.expires_on ?? null,          // lehotu nastavuje iba rozšírenie zo skladu SPS
+    expiry_seen_at: existing?.expiry_seen_at ?? null,
     _pending: true,
   };
   parcels.set(local.tracking_number, local);

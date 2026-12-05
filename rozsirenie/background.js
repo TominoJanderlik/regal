@@ -250,6 +250,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           return reply({ ok: res?.status === 'ok', error: res?.status !== 'ok' ? 'Zásielku sa nepodarilo vrátiť.' : undefined });
         }
         case 'prijemRegal': return reply({ ok: true, ...(await prijemRegal(msg.numbers, msg.since)) });
+        case 'setExpiry': {
+          const res = await api('/rest/v1/rpc/regal_set_expiry', { method: 'POST', body: { p_items: (msg.items || []).slice(0, 2000) } });
+          return reply({ ok: true, updated: typeof res === 'number' ? res : null });
+        }
         case 'logEvent': await logEvent(msg.kind, msg.site, msg.data); return reply({ ok: true });
         case 'routePin': await routePin(msg.target, msg.pin, sender.tab); return reply({ ok: true });
         case 'queueNext': return reply({ ok: true, item: await queueNext() });
