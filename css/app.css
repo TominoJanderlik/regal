@@ -702,3 +702,19 @@ label.radio { display: flex; align-items: center; gap: 8px; }
 .tag.slot-front { color: #1F4FD8; }
 .res-place.slot-front .big { color: #1F4FD8; }
 .res-place.slot-table .big { color: #111; }
+
+/* ---------------------------------------------------------------- štítok pre zásielku (odfotiť → vytlačiť) */
+.label-body { display: grid; gap: 12px; padding: 4px 16px 18px; }
+.label-shot { justify-content: center; min-height: 56px; font-size: 1.1rem; }
+.label-msg { margin: 0; font-size: 1rem; line-height: 1.45; padding: 10px 12px; border-radius: 10px; background: var(--paper, #E7EBF0); }
+.label-msg.ok { background: #E3F4EC; color: #0F5E43; }
+.label-msg.error { background: #FBE3E1; color: #8E1F1F; }
+.label-msg.warn { background: #FFF1D6; color: #6B4200; }
+.label-msg.busy::before { content: ''; display: inline-block; width: .9em; height: .9em; margin-right: .5em; vertical-align: -.1em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: label-spin .8s linear infinite; }
+@keyframes label-spin { to { transform: rotate(360deg); } }
+.label-manual summary { cursor: pointer; color: var(--ink-2, #4B5670); font-weight: 600; }
+.label-manual form, [data-label-confirm] { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.label-manual input, .label-num { flex: 1 1 220px; min-width: 0; font: 700 1.1rem ui-monospace, Consolas, monospace; letter-spacing: .03em; padding: 10px 12px;
+  border: 2px solid var(--line, #C3CBD6); border-radius: 10px; text-transform: uppercase; }
+[data-label-confirm] .actions { flex-basis: 100%; }

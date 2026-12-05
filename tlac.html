@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#16203A">
+<title>Regál – tlač štítkov</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>@page { margin: 0; }</style>
+<style>
+  :root { --paper: #E7EBF0; --ink: #16203A; --ink-2: #4B5670; --ink-3: #7B849A; --line: #C3CBD6; --action: #1F4FD8; --ok: #17845F; --danger: #C62F2F; --signal: #FFC21A;
+    --f: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--f); color: var(--ink); background: var(--paper); font-size: 15px; }
+  header { background: var(--ink); color: #fff; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  header h1 { margin: 0; font-size: 17px; flex: 1; }
+  main { padding: 12px 14px; display: grid; gap: 12px; }
+  .state { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; background: #fff; border-radius: 10px; padding: 12px; }
+  .state .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-3); flex: none; }
+  .state[data-s="ok"] .dot { background: var(--ok); box-shadow: 0 0 0 4px #E3F4EC; }
+  .state[data-s="err"] .dot { background: var(--danger); }
+  .card { background: #fff; border-radius: 10px; padding: 12px; }
+  .card h2 { margin: 0 0 6px; font-size: 14px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .list li { display: flex; gap: 10px; font-size: 14.5px; }
+  .list code { font: 600 14px ui-monospace, Consolas, monospace; }
+  .muted { color: var(--ink-3); font-size: 13px; }
+  .btn { font: 700 14px var(--f); border: 1.5px solid var(--line); background: #fff; border-radius: 9px; padding: 8px 12px; cursor: pointer; }
+  .btn.primary { background: var(--action); border-color: var(--action); color: #fff; }
+  form { display: grid; gap: 8px; }
+  input { font: 16px var(--f); padding: 9px 10px; border: 1.5px solid var(--line); border-radius: 9px; }
+  .err { color: var(--danger); font-weight: 600; min-height: 1em; margin: 0; }
+  .note { font-size: 13px; color: var(--ink-2); line-height: 1.45; margin: 0; }
+  /* štítok 62 mm – na obrazovke ukážka, pri tlači iba štítok */
+  .lbl { width: 62mm; height: 29mm; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2mm; padding: 1.5mm 2mm; overflow: hidden; }
+  .lbl svg { display: block; }
+  .lbl .num { font: 700 3.8mm ui-monospace, Consolas, 'Courier New', monospace; letter-spacing: .04em; color: #000; white-space: nowrap; }
+  .preview { display: flex; justify-content: center; padding: 6px; background: repeating-linear-gradient(45deg, #f3f5f8, #f3f5f8 6px, #e9edf2 6px, #e9edf2 12px); border-radius: 8px; }
+  .preview .lbl { box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  #print-area { display: none; }
+  @media print {
+    body { background: #fff; }
+    body > :not(#print-area) { display: none !important; }
+    #print-area { display: block; }
+    #print-area .lbl { width: 100%; break-inside: avoid; page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+  <header><h1>Regál – tlač štítkov</h1></header>
+  <main data-main><div class="state"><span class="dot"></span><span>Načítavam…</span></div></main>
+  <div id="print-area"></div>
+  <script type="module" src="js/tlac.js"></script>
+</body>
+</html>

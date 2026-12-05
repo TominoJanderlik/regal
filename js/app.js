@@ -10,6 +10,7 @@ import { locate, defaultZones, displayPoint, AREA_LABELS } from './geometry.js';
 import { getConfig, saveConfig, LOCATIONS, PACKAGE_TYPES, APP_VERSION, SHELF_GROUPS, DEFAULT_PHOTO } from './config.js';
 import { serialSupported, readScanner, clearScannerIfUnchanged, OPTICON_VID } from './opn.js';
 import { planImport, placeText, gridPoint } from './scanimport.js';
+import { readLabelPhoto, queueLabel, waitPrinted } from './label.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -117,6 +118,8 @@ function bindStatic() {
     runSearch(q.value);
   });
 
+  $('#label-btn').addEventListener('click', openLabel);
+  $('#label-dialog').addEventListener('close', () => { labelRun++; });
   $('#scan-search').addEventListener('click', async () => {
     const n = await scanner.scan('Naskenuj zásielku, ktorú hľadáš');
     if (n === MANUAL) { q.focus(); return; }
@@ -994,6 +997,11 @@ async function openSettings() {
       <div class="set-row"><button type="button" class="btn" data-s="submit-scan">Skenovať podanie</button></div>
     </section>
     <section class="set-sec">
+      <h3>Štítok pre zásielku</h3>
+      <p>Keď kód zásielky nejde naskenovať: na mobile ťukni hore na ikonu tlačiarne a odfoť etiketu. Na počítači sa v okne <b>Regál – tlač štítkov</b> sám vytlačí nový štítok (Brother QL-700, 62 mm).</p>
+      <div class="set-row"><a class="btn" href="tlac.html" target="_blank" rel="noopener">Okno tlače štítkov (na počítači)</a></div>
+    </section>
+    <section class="set-sec">
       <h3>Denný prehľad</h3>
       <p>Čo prišlo od kuriérov, čo si vydal (aj hotovosť z dobierok) a čo sa podalo – po dňoch. Zapisuje ho rozšírenie Regál na počítači.</p>
       <div class="set-row"><a class="btn" href="prehlad.html" target="_blank" rel="noopener">Otvoriť denný prehľad</a></div>
@@ -1265,6 +1273,90 @@ async function sendSubmit(number) {
     if (submitSeries) { submitSeries.last = null; submitSeries.err = `⚠ ${formatNumber(number)} neodoslané – skús znova`; }
     toast(`Číslo ${formatNumber(number)} sa nepodarilo poslať do počítača: ${e.message}`, 'error');
   }
+}
+
+// ======================================================================= štítok pre zásielku (kód nejde naskenovať)
+// Odfotíš etiketu → Regál prečíta číslo → na počítači sa v okne „Regál – tlač štítkov“ sám vytlačí nový štítok.
+let labelRun = 0;
+function labelStart(msg = '', kind = '') {
+  const body = $('[data-label-body]');
+  body.innerHTML = `${msg ? `<p class="label-msg ${kind}" role="status">${msg}</p>` : ''}
+    <p class="hint">Keď sa kód zásielky nedá naskenovať: odfoť etiketu (zblízka, aby bolo vidno kód aj číslo pod ním). Na počítači sa sám vytlačí nový štítok – nalep ho vedľa pôvodného.</p>
+    <label class="btn primary big file-btn label-shot">Odfotiť etiketu<input type="file" accept="image/*" capture="environment" data-label-file></label>
+    <details class="label-manual"><summary>Napísať číslo ručne</summary>
+      <form data-label-manual novalidate><input name="n" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Číslo zásielky" enterkeyhint="go">
+      <button type="submit" class="btn">Vytlačiť</button></form></details>`;
+  $('[data-label-file]', body).addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) labelFromPhoto(f); });
+  $('[data-label-manual]', body).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const rec = recognize(e.target.n.value, { strict: false });
+    if (!rec.ok) { toast(rec.reason, 'error'); return; }
+    labelPrint(rec.number, 'manual');
+  });
+}
+function openLabel() {
+  labelRun++;
+  labelStart();
+  const d = $('#label-dialog');
+  if (!d.open) d.showModal();
+}
+async function labelFromPhoto(file) {
+  const run = ++labelRun;
+  const body = $('[data-label-body]');
+  body.innerHTML = '<p class="label-msg busy" role="status" data-label-stage>Čítam kód z fotky…</p>';
+  let res;
+  try {
+    res = await readLabelPhoto(file, (stage) => {
+      const el = $('[data-label-stage]', body);
+      if (el && stage === 'text') el.textContent = 'Kód sa nedá prečítať – čítam číslo z textu… (prvýkrát to chvíľu trvá)';
+    });
+  } catch (e) {
+    if (run === labelRun) labelStart(`⚠ ${esc(e.message || e)}`, 'error');
+    return;
+  }
+  if (run !== labelRun) return;
+  if (!res.number) { labelStart('⚠ Na fotke som číslo zásielky nenašiel. Odfoť etiketu zblízka a ostro, alebo napíš číslo ručne.', 'error'); return; }
+  if (res.sure) { labelPrint(res.number, res.source); return; }
+  // neisté (čítané z textu): ukáž na kontrolu, dá sa opraviť
+  body.innerHTML = `<p class="label-msg">Prečítal som číslo z textu – skontroluj ho:</p>
+    <form data-label-confirm novalidate>
+      <input name="n" class="label-num" value="${esc(res.number)}" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      ${res.others.length ? `<p class="hint">Na fotke boli aj: ${res.others.map((n) => `<button type="button" class="link" data-other="${esc(n)}">${esc(formatNumber(n))}</button>`).join(', ')}</p>` : ''}
+      <div class="actions split"><button type="button" class="btn" data-again>Odfotiť znova</button><button type="submit" class="btn primary">Vytlačiť</button></div>
+    </form>`;
+  $$('[data-other]', body).forEach((b) => b.addEventListener('click', () => { $('[name=n]', body).value = b.dataset.other; }));
+  $('[data-again]', body).addEventListener('click', () => labelStart());
+  $('[data-label-confirm]', body).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const rec = recognize(e.target.n.value, { strict: false });
+    if (!rec.ok) { toast(rec.reason, 'error'); return; }
+    labelPrint(rec.number, 'text');
+  });
+}
+async function labelPrint(number, source) {
+  const run = ++labelRun;
+  const body = $('[data-label-body]');
+  body.innerHTML = `<p class="label-msg busy" role="status">Posielam na tlač <b>${esc(formatNumber(number))}</b>…</p>`;
+  let job;
+  try { job = await queueLabel(number, source); } catch (e) {
+    const why = e.kind === 'schema' ? 'v databáze Regálu ešte chýba tabuľka na tlač štítkov (regal_print_queue) – treba ju raz pridať v Supabase.' : e.message;
+    if (run === labelRun) labelStart(`⚠ Štítok ${esc(formatNumber(number))} sa nepodarilo poslať: ${esc(why)}`, 'error');
+    return;
+  }
+  if (run !== labelRun || !job) return;
+  const status = $('.label-msg', body);
+  if (status) status.innerHTML = `Čakám, kým počítač vytlačí <b>${esc(formatNumber(number))}</b>…`;
+  let done = await waitPrinted(job.id, 20000, () => run !== labelRun);
+  if (run !== labelRun) return;
+  if (!done) {
+    if (status) status.innerHTML = `Štítok <b>${esc(formatNumber(number))}</b> čaká na tlač. Na počítači musí byť otvorené okno <b>Regál – tlač štítkov</b> – keď ho otvoríš, vytlačí sa.`;
+    done = await waitPrinted(job.id, 120000, () => run !== labelRun);
+    if (run !== labelRun) return;
+  }
+  if (done) {
+    navigator.vibrate?.([40, 60, 40]);
+    labelStart(`✓ Vytlačené: <b>${esc(formatNumber(number))}</b> – nalep štítok vedľa pôvodného.`, 'ok');
+  } else labelStart(`Štítok <b>${esc(formatNumber(number))}</b> ešte čaká na tlač – vytlačí sa, keď na počítači otvoríš okno Regál – tlač štítkov (do 10 minút).`, 'warn');
 }
 
 // ======================================================================= načítanie zo skenera (USB, Opticon)
