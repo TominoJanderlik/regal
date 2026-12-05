@@ -160,7 +160,7 @@ function bindStatic() {
     const a = b.dataset.rail;
     if (a === 'map') { showView('map'); $('.map-panel').scrollIntoView({ behavior: 'smooth' }); }
     if (a === 'list') { showView('list'); state.filter = 'all'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); $('#list').scrollTop = 0; }
-    if (a === 'prehlad') showView('prehlad');
+    if (a === 'prehlad' || a === 'prijem' || a === 'navod') showView(a);
     if (a === 'scan') startScanSeries();
     if (a === 'submit') startSubmitScan();
     if (a === 'label') openLabel();
@@ -226,32 +226,97 @@ function renderAll() {
 
 // ---------------------------------------------------------------- zobrazenia: mapa / zásielky / denný prehľad
 function showView(v) {
-  const pre = v === 'prehlad';
-  document.body.dataset.view = pre ? 'prehlad' : 'map';
+  const pre = v === 'prehlad', page = v === 'prijem' || v === 'navod';
+  document.body.dataset.view = pre || page ? v : 'map';
   $('.view-prehlad').hidden = !pre;
+  $('.view-page').hidden = !page;
   if (pre) {
     const fr = $('[data-prehlad-frame]');
     if (!fr.src) fr.src = 'prehlad.html?embed=1';
     else try { fr.contentWindow.location.reload(); } catch { /* nevadí */ }
   }
+  if (v === 'prijem') { renderPrijem(); loadTodayEvents(); }
+  if (v === 'navod') renderNavod();
+  if (pre || page) window.scrollTo({ top: 0 });
   $$('.rail [data-rail]').forEach((b) => {
-    const on = b.dataset.rail === v;
-    if (['map', 'list', 'prehlad'].includes(b.dataset.rail)) b.toggleAttribute('aria-current', on), on && b.setAttribute('aria-current', 'page');
+    if (!['map', 'list', 'prehlad', 'prijem', 'navod'].includes(b.dataset.rail)) return;
+    if (b.dataset.rail === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+}
+
+// ---------------------------------------------------------------- Dnešný príjem
+const LOC_ORDER = [['shelf', 'Police'], ['table', 'Stôl'], ['front', 'Pred stolom'], ['allegro', 'Allegro']];
+function renderPrijem() {
+  $('[data-page-title]').textContent = 'Dnešný príjem';
+  const start = dayStart().getTime();
+  const placed = store.allParcels().filter((p) => p.created_at && new Date(p.created_at).getTime() >= start)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const receipts = today.receipts || [];
+  const inReceipt = new Map();
+  for (const r of receipts) for (const n of r.data?.numbers || []) inReceipt.set(n, r);
+  const hm = (t) => timeFmt.format(new Date(t));
+  const sizeTxt = { s: 'malá', m: 'stredná', l: 'veľká' };
+  const counts = Object.fromEntries(LOC_ORDER.map(([k]) => [k, placed.filter((p) => p.location === k).length]));
+  const recHtml = receipts.length ? receipts.map((r) => {
+    const nums = r.data?.numbers || [], miss = r.data?.missing || [], extra = r.data?.extra || [];
+    const ok = !miss.length && !extra.length;
+    return `<article class="pg-card">
+      <div class="pg-rc-head"><b>${esc(hm(r.at))}</b><span>${esc(r.data?.courier || 'kuriér')}</span><span class="muted">${nums.length} ${nums.length === 1 ? 'zásielka' : nums.length < 5 ? 'zásielky' : 'zásielok'}</span>
+        <span class="pg-flag ${ok ? 'ok' : 'warn'}">${ok ? 'sedelo so skenom' : `${miss.length ? `chýbalo ${miss.length}` : ''}${miss.length && extra.length ? ' · ' : ''}${extra.length ? `navyše ${extra.length}` : ''}`}</span></div>
+      ${miss.length ? `<p class="pg-sub warn">Neboli naskenované do Regálu (ostali neprijaté):</p><div class="pg-nums">${miss.map((n) => `<code>${esc(formatNumber(n))}</code>`).join('')}</div>` : ''}
+      ${extra.length ? `<p class="pg-sub">Naskenované, ale neboli na zozname kuriéra:</p><div class="pg-nums">${extra.map((n) => `<code>${esc(formatNumber(n))}</code>`).join('')}</div>` : ''}
+    </article>`;
+  }).join('') : `<p class="muted">${today.delivered == null ? 'Načítavam…' : 'Dnes zatiaľ žiadny príjem od kuriéra (zapisuje ho rozšírenie po „Potvrdiť“ na Balíkove).'}</p>`;
+  const groups = LOC_ORDER.filter(([k]) => counts[k]).map(([k, label]) => `<section class="pg-card"><h3><i class="lg2 lg2-${k}"></i>${label} <span class="muted">${counts[k]}</span></h3>
+    <ul class="pg-list">${placed.filter((p) => p.location === k).map((p) => {
+      const r = inReceipt.get(p.tracking_number);
+      return `<li><button type="button" class="pg-row" data-n="${esc(p.tracking_number)}"><code>${esc(formatNumber(p.tracking_number))}</code>
+        <span class="pg-place">${esc(locText(p))}</span><span class="muted">${esc(PACKAGE_TYPES[p.package_type]?.label || 'Krabica')}${(k === 'table' || k === 'front') ? ` · ${sizeTxt[p.size] || 'stredná'}` : ''} · ${esc(hm(p.created_at))}</span>
+        ${r ? `<span class="pg-flag ok">od kuriéra ${esc(hm(r.at))}</span>` : ''}</button></li>`;
+    }).join('')}</ul></section>`).join('');
+  $('[data-page]').innerHTML = `
+    <div class="pg-tiles">
+      <div class="pg-tile"><small>Dnes uložené</small><b>${placed.length}</b><span>${LOC_ORDER.map(([k, l]) => `${l} ${counts[k]}`).join(' · ')}</span></div>
+      <div class="pg-tile"><small>Od kuriérov (Balíkovo)</small><b>${today.received ?? '–'}</b><span>${receipts.length} ${receipts.length === 1 ? 'príjem' : receipts.length < 5 && receipts.length ? 'príjmy' : 'príjmov'}</span></div>
+    </div>
+    <h3 class="pg-h">Kontrola s príjmom od kuriéra</h3>${recHtml}
+    <h3 class="pg-h">Uložené dnes</h3>${groups || '<p class="muted">Dnes zatiaľ nič uložené.</p>'}`;
+  $$('[data-page] .pg-row').forEach((b) => b.addEventListener('click', () => { showView('map'); $('#q').value = b.dataset.n; runSearch(b.dataset.n); }));
+}
+
+// ---------------------------------------------------------------- Návod
+function renderNavod() {
+  $('[data-page-title]').textContent = 'Návod';
+  const step = (n, title, body) => `<article class="pg-card nv"><span class="nv-n">${n}</span><div><h3>${title}</h3>${body}</div></article>`;
+  $('[data-page]').innerHTML = `
+    <p class="nv-lead">Regál ukazuje, kde ktorá zásielka leží. Zásielky sa ukladajú z mobilu, vydávajú na počítači cez Balíkovo a Packetu.</p>
+    <h3 class="pg-h">Príjem od kuriéra</h3>
+    ${step(1, 'Naskenuj a ulož zásielky', '<p>Malé zásielky skenerom do políc, potom na počítači <b>Zo skenera</b>. Veľké mobilom: <b>Skenovať a pridať</b> → ťukni na stôl alebo pred stôl → vyber <b>Malá / Stredná / Veľká</b>.</p><p>Balík na stole a pred stolom hneď dostane číslo – napíš ho fixkou (stôl čiernou, pred stolom modrou).</p>')}
+    ${step(2, 'Prijmi zásielky na Balíkove', '<p>Otvor <b>Príjem od kuriéra</b>. Rozšírenie samo zaškrtne, čo je v Regáli, a ukáže, čo chýba alebo je navyše. Vyber kuriéra (heslo sa vyplní samo) a klikni <b>Potvrdiť</b>.</p><p>Výsledok kontroly nájdeš v menu <b>Dnešný príjem</b>.</p>')}
+    <h3 class="pg-h">Výdaj zákazníkovi</h3>
+    ${step(3, 'Zadaj heslo do políčka Heslo', '<p>Tmavé políčko je stále na Balíkove aj Packete. <b>6 znakov = SPS</b>, <b>5 znakov = Packeta</b>. Napíš heslo a stlač Enter – otvorí sa správna stránka a Regál vpravo dole ukáže, kde zásielka leží.</p>')}
+    ${step(4, 'Vydaj', '<p>Podaj balík zákazníkovi. Pri dobierke vyber hotovosť. Ďalší <b>Enter</b> v políčku Heslo zásielku vydá a Regál ju sám odstráni z mapy.</p><p>Keď si zásielku vydal inak a v Regáli ostala, daj pri nej <b>Vydaná</b>.</p>')}
+    <h3 class="pg-h">Ďalšie</h3>
+    ${step(5, 'Nájsť zásielku', '<p>Napíš alebo naskenuj číslo do hľadania hore. Miesto sa zvýrazní na mape a ukáže sa veľká karta s miestom.</p>')}
+    ${step(6, 'Presunúť balík', '<p>Na stole a pred stolom balík <b>podrž</b> (myšou alebo prstom) a potiahni na nové miesto. Inak v karte zásielky <b>Presunúť</b>.</p>')}
+    ${step(7, 'Podanie (zákazník posiela balík)', '<p>Na mobile <b>Podanie</b> → naskenuj balík. Číslo sa samo vpíše na Balíkove do Príjem od zákazníka.</p>')}
+    ${step(8, 'Kód sa nedá naskenovať', '<p>Na mobile ikona tlačiarne → <b>Odfotiť etiketu</b>. Na počítači sa sám vytlačí malý štítok (program Regál – tlač štítkov musí bežať, ikona pri hodinách).</p>')}
+    ${step(9, 'Denný prehľad a hotovosť', '<p>V menu <b>Denný prehľad</b>: príjmy, výdaje, podania a hotovosť SPS od posledného výberu. Keď SPS vyberie peniaze, klikni <b>SPS vybralo</b> a zadaj sumu.</p>')}
+    ${step(10, 'Keď niečo nejde', '<p>Hore pri hľadaní je stav synchronizácie – keď nie je zelený, klikni naň. Pomôže aj obnoviť stránku (F5). Bez internetu sa zmeny uložia a odošlú neskôr.</p>')}`;
 }
 
 // ---------------------------------------------------------------- počítadlá dňa a bočný panel
 const OLD_DAYS = 6;
 const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const isOld = (p) => p.created_at && Date.now() - new Date(p.created_at).getTime() > OLD_DAYS * 86400000;
-const today = { delivered: null, sps: 0, packeta: 0, received: null, loading: false };
+const today = { delivered: null, sps: 0, packeta: 0, received: null, receipts: [], loading: false };
 
 async function loadTodayEvents() {
   if (!auth.getUser?.() || !navigator.onLine || today.loading) return;
   today.loading = true;
   try {
     const since = encodeURIComponent(dayStart().toISOString());
-    const rows = await apiRequest(`/rest/v1/regal_events?select=kind,site,data&at=gte.${since}&kind=in.(receipt,delivery)&limit=2000`);
+    const rows = await apiRequest(`/rest/v1/regal_events?select=kind,site,at,data&at=gte.${since}&kind=in.(receipt,delivery)&order=at.asc&limit=2000`);
     const del = new Set(), rec = new Set();
     let sps = 0, pk = 0;
     for (const r of rows || []) {
@@ -263,10 +328,11 @@ async function loadTodayEvents() {
         if (r.site === 'packeta') pk += n; else sps += n;
       } else if (r.kind === 'receipt') for (const n of r.data?.numbers || []) rec.add(n);
     }
-    Object.assign(today, { delivered: sps + pk, sps, packeta: pk, received: rec.size });
+    Object.assign(today, { delivered: sps + pk, sps, packeta: pk, received: rec.size, receipts: (rows || []).filter((r) => r.kind === 'receipt') });
   } catch { /* počítadlá nie sú dôležité – skúsi sa znova o minútu */ }
   today.loading = false;
   renderDash();
+  if (document.body.dataset.view === 'prijem') renderPrijem();
 }
 
 function renderDash() {
@@ -1101,7 +1167,7 @@ async function openSettings() {
     <section class="set-sec">
       <h3>Denný prehľad</h3>
       <p>Čo prišlo od kuriérov, čo si vydal (aj hotovosť z dobierok) a čo sa podalo – po dňoch. Zapisuje ho rozšírenie Regál na počítači.</p>
-      <div class="set-row"><button type="button" class="btn" data-s="prehlad">Otvoriť denný prehľad</button></div>
+      <div class="set-row"><button type="button" class="btn" data-s="prehlad">Otvoriť denný prehľad</button><button type="button" class="btn" data-s="prijem">Dnešný príjem</button><button type="button" class="btn" data-s="navod">Návod</button></div>
     </section>
     <section class="set-sec">
       <h3>Skener (príjem SPS)</h3>
@@ -1166,6 +1232,7 @@ async function openSettings() {
     if (a === 'scanner-import') { d.close(); openScanImport(); }
     if (a === 'submit-scan') { d.close(); startSubmitScan(); }
     if (a === 'prehlad') { d.close(); showView('prehlad'); }
+    if (a === 'prijem' || a === 'navod') { d.close(); showView(a); }
     if (a === 'numbering') { d.close(); openNumbering(); }
     if (a === 'export') exportBackup();
     if (a === 'fmt-add') {

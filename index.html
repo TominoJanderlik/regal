@@ -29,9 +29,11 @@
     <p class="rail-group">PRÁCA</p>
     <button type="button" class="rail-item" data-rail="map" aria-current="page"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM3.5 10h17M3.5 14.5h17M12 5.5v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Mapa</span></button>
     <button type="button" class="rail-item" data-rail="list"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9zM3.5 7.5 12 12l8.5-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Zásielky</span><span class="ri-count" data-rail-count>0</span></button>
+    <button type="button" class="rail-item" data-rail="prijem"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7h11v9h-11zM13.5 10h4l3 3v3h-7M6 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Dnešný príjem</span></button>
     <button type="button" class="rail-item" data-rail="submit"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6m-5.5 5.5L12 6l5.5 5.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Podanie</span></button>
     <p class="rail-group">PREHĽAD</p>
     <button type="button" class="rail-item" data-rail="prehlad"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10m5 9V5m5 14v-6m5 6V8M3 19h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Denný prehľad</span></button>
+    <button type="button" class="rail-item" data-rail="navod"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7h8M8 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Návod</span></button>
     <button type="button" class="rail-item" data-rail="settings"><span class="ri-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13.5l1.6 1-1.5 2.6-1.8-.6a7 7 0 0 1-1.9 1.1l-.3 1.9h-3l-.3-1.9a7 7 0 0 1-1.9-1.1l-1.8.6L3 14.5l1.6-1a7 7 0 0 1 0-3L3 9.5 4.5 7l1.8.6A7 7 0 0 1 8.2 6.5l.3-1.9h3l.3 1.9a7 7 0 0 1 1.9 1.1l1.8-.6 1.5 2.5-1.6 1a7 7 0 0 1 0 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ri-label">Nastavenia</span></button>
     <span class="rail-spacer"></span>
     <div class="rail-today">
@@ -90,6 +92,10 @@
   <section class="view-prehlad" aria-label="Denný prehľad" hidden>
     <div class="vp-head"><button type="button" class="btn small" data-rail="map">← Späť na mapu</button><h2>Denný prehľad</h2></div>
     <iframe title="Denný prehľad" data-prehlad-frame></iframe>
+  </section>
+  <section class="view-page" hidden>
+    <div class="vp-head"><button type="button" class="btn small" data-rail="map">← Späť na mapu</button><h2 data-page-title></h2></div>
+    <div class="pg" data-page></div>
   </section>
   <main class="layout">
     <section class="map-panel" aria-label="Mapa pracoviska">
