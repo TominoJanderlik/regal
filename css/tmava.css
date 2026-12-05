@@ -276,3 +276,8 @@ body[data-view="prehlad"] .kpis, body[data-view="prehlad"] .layout { display: no
 .map-tools .legend { flex: 1 1 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; white-space: nowrap; }
 .map-tools > :not(.legend) { flex-shrink: 0; }
 @media (max-width: 1499px) { .legend .lg-hint { display: none; } }
+
+/* na počítači: štítok z fotky a skenovanie kamerou sú len na mobile */
+@media (min-width: 900px) { #label-btn { display: none !important; } }
+.map-root, .map-viewport { background: var(--schema-bg); }
+.map-stage.zones-only { border-radius: 0; box-shadow: none; }

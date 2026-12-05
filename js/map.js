@@ -122,6 +122,8 @@ export class MapView {
 
   applyPhotoVisibility() {
     const show = Boolean(this.data.photoUrl) && !this.photoHidden;
+    if (this.laidOut && show !== this.lastShow) { this.lastShow = show; requestAnimationFrame(() => this.layout(true)); }
+    this.lastShow = show;
     this.bg.hidden = !show;
     this.schematic.style.display = show ? 'none' : '';
     this.stage.classList.toggle('zones-only', !show);
@@ -140,8 +142,13 @@ export class MapView {
     // mobil: výšku mapy prispôsobíme tvaru (šírka / pomer strán), max. 62 % obrazovky
     const wantH = Math.round(Math.min(Math.max(200, r.width / this.aspect + 12), window.innerHeight * 0.62));
     if (this.root.style.getPropertyValue('--map-h') !== `${wantH}px`) this.root.style.setProperty('--map-h', `${wantH}px`);
-    this.baseW = Math.min(r.width, r.height * this.aspect);
-    this.baseH = this.baseW / this.aspect;
+    if (this.photoShown()) {
+      this.baseW = Math.min(r.width, r.height * this.aspect);
+      this.baseH = this.baseW / this.aspect;
+    } else {
+      // kreslená mapa vyplní celý panel (body sú v 0..1, takže sedia pri akomkoľvek pomere strán)
+      this.baseW = r.width; this.baseH = r.height;
+    }
     this.stage.style.width = `${this.baseW}px`;
     this.stage.style.height = `${this.baseH}px`;
     this.overlay.setAttribute('viewBox', `0 0 ${this.baseW} ${this.baseH}`);
@@ -163,10 +170,10 @@ export class MapView {
 
   clamp() {
     const w = this.baseW * this.s, h = this.baseH * this.s;
-    const minVisible = 0.35;
-    if (w <= this.vw) this.tx = Math.min(Math.max(this.tx, -w * (1 - minVisible) - (this.padRight || 0)), this.vw - w * minVisible);
+    // mapa nikdy neujde z panela: nepriblížená stojí, priblížená sa posúva len po okraje
+    if (w <= this.vw) this.tx = (this.vw - w) / 2;
     else this.tx = Math.min(Math.max(this.tx, this.vw - w - (this.padRight || 0)), 0);   // rezerva vedľa karty výsledku
-    if (h <= this.vh) this.ty = Math.min(Math.max(this.ty, -h * (1 - minVisible)), this.vh - h * minVisible);
+    if (h <= this.vh) this.ty = (this.vh - h) / 2;
     else this.ty = Math.min(Math.max(this.ty, this.vh - h - (this.padBottom || 0)), 0);   // rezerva pod kartou výsledku
   }
 
