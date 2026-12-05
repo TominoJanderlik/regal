@@ -1,6 +1,6 @@
 // Regál – denný prehľad (len pre prevádzku): príjmy od kuriérov, výdaje (SPS / Packeta) s hotovosťou, podania.
 // Záznamy zapisuje rozšírenie Regál na Balíkove a Packete do tabuľky regal_events.
-import { rest, ApiError } from './api.js';
+import { rest, request, ApiError } from './api.js';
 import { getSession } from './auth.js';
 
 const $ = (s) => document.querySelector(s);
@@ -42,6 +42,72 @@ async function byNumbers(table, cols, numbers) {
     for (const r of rows || []) out.set(r.tracking_number, r);
   }
   return out;
+}
+
+// ---------------------------------------------------------------- hotovosť SPS od posledného výberu
+// SPS si hotovosť vyberá nepravidelne (napr. nad 1000 € alebo náhodne). Výber zapíše používateľ tlačidlom „SPS vybralo“.
+const cashBox = $('[data-cash]');
+async function loadCash() {
+  if (!getSession() || !cashBox) return;
+  try {
+    const picks = await rest.select('regal_events', 'select=id,at,data&kind=eq.cash_pickup&order=at.desc&limit=6') || [];
+    const since = picks[0]?.at || null;
+    const q = `select=id,at,site,data&kind=eq.delivery&site=eq.sps${since ? `&at=gt.${encodeURIComponent(since)}` : ''}&order=at.asc&limit=5000`;
+    const dels = await rest.select('regal_events', q) || [];
+    const uniq = new Map();
+    for (const e of dels) uniq.set((e.data?.numbers || []).join(',') || e.id, e);
+    const withCash = [...uniq.values()].filter((e) => Number(e.data?.cash) > 0);
+    const total = withCash.reduce((sum, e) => sum + Number(e.data.cash), 0);
+    renderCash(total, withCash, picks, since);
+  } catch (e) {
+    cashBox.innerHTML = `<h2>Hotovosť SPS od posledného výberu</h2><div class="empty">Nepodarilo sa načítať: ${esc(e.message || e)}</div>`;
+  }
+}
+
+function renderCash(total, list, picks, since) {
+  const sinceTxt = since ? new Date(since).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  const now = new Date();
+  const local = `${isoDay(now)}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  cashBox.innerHTML = `
+    <div class="cash-head">
+      <div><h2>Hotovosť SPS od posledného výberu</h2>
+        <div class="s">${sinceTxt ? `posledný výber ${esc(sinceTxt)}` : 'zatiaľ žiadny zapísaný výber – rátajú sa všetky dobierky'}</div></div>
+      <div class="cash-total">${money(total)}<small>${list.length} ${plural(list.length, 'dobierka', 'dobierky', 'dobierok')}</small></div>
+    </div>
+    <details class="rc"><summary>Dobierky od posledného výberu</summary>
+      ${list.length ? `<table><tbody>${list.map((e) => `<tr><td class="num">${esc(new Date(e.at).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
+        <td>${(e.data?.numbers || []).map((n) => `<code>${esc(fmtNum(n))}</code>`).join('<br>') || '—'}</td><td class="cash">${money(e.data.cash)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty" style="padding:0 12px 12px">Žiadne dobierky.</div>'}
+    </details>
+    <form class="cash-form" data-cash-form>
+      <b>SPS vybralo</b>
+      <label>Suma <input type="number" step="0.01" min="0" name="amount" value="${total.toFixed(2)}" required></label>
+      <label>Kedy <input type="datetime-local" name="at" value="${local}" required></label>
+      <button type="submit" class="go">Zapísať výber</button>
+      <span class="cash-msg" data-cash-msg></span>
+    </form>
+    ${picks.length ? `<div class="sub">Posledné výbery</div><table><tbody>${picks.map((p) => {
+      const diff = Number(p.data?.amount || 0) - Number(p.data?.expected || 0);
+      return `<tr><td class="num">${esc(new Date(p.at).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
+        <td class="cash">${money(p.data?.amount)}</td><td class="muted">${Math.abs(diff) >= 0.005 ? `${diff > 0 ? 'o ' + money(diff) + ' viac' : 'o ' + money(-diff) + ' menej'} ako v Regáli` : 'sedelo s Regálom'}</td></tr>`;
+    }).join('')}</tbody></table>` : ''}`;
+  const f = cashBox.querySelector('[data-cash-form]');
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const amount = Math.round(Number(f.amount.value) * 100) / 100;
+    const at = new Date(f.at.value);
+    const msg = f.querySelector('[data-cash-msg]');
+    if (!(amount >= 0) || Number.isNaN(at.getTime())) { msg.textContent = 'Skontroluj sumu a čas.'; return; }
+    const diff = amount - total;
+    if (Math.abs(diff) >= 0.005 && !confirm(`Suma sa líši od Regálu o ${money(Math.abs(diff))} (${diff > 0 ? 'viac' : 'menej'}). Zapísať aj tak?`)) return;
+    f.querySelector('button').disabled = true;
+    try {
+      await request('/rest/v1/regal_events', { method: 'POST', body: { kind: 'cash_pickup', site: 'sps', at: at.toISOString(), data: { amount, expected: Math.round(total * 100) / 100, count: list.length } }, responseType: 'none' });
+      loadCash();
+    } catch (e) {
+      msg.textContent = `Nepodarilo sa zapísať: ${e.message || e}`;
+      f.querySelector('button').disabled = false;
+    }
+  });
 }
 
 let loadSeq = 0;
@@ -144,3 +210,4 @@ $('[data-print]').addEventListener('click', () => {
   print();
 });
 setDay(dayFromUrl());
+loadCash();

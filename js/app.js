@@ -153,6 +153,21 @@ function bindStatic() {
     if (a === 'submit') startSubmitScan();
   }));
 
+  // bočný panel (počítač) a počítadlá dňa
+  $$('.rail [data-rail]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.rail;
+    if (a === 'map') { $('.map-panel').scrollIntoView({ behavior: 'smooth' }); map.fit(); }
+    if (a === 'list') { state.filter = 'all'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); $('#list').scrollTop = 0; }
+    if (a === 'scan') startScanSeries();
+    if (a === 'submit') startSubmitScan();
+    if (a === 'label') openLabel();
+    if (a === 'settings') openSettings();
+  }));
+  $('[data-kpi="stock"]').addEventListener('click', () => { state.filter = 'all'; renderFilters(); renderList(); });
+  $('[data-kpi="old"]').addEventListener('click', () => { state.filter = 'old'; renderFilters(); renderList(); $('.side').scrollIntoView({ behavior: 'smooth' }); });
+  loadTodayEvents();
+  setInterval(loadTodayEvents, 60000);
+
   // zatváranie dialógov
   $$('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
   $$('dialog.sheet').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
@@ -203,6 +218,69 @@ function renderAll() {
   });
   $('#no-photo').hidden = true;   // schéma je plnohodnotná mapa, fotka je voliteľná
   renderResult();
+  renderDash();
+}
+
+// ---------------------------------------------------------------- počítadlá dňa a bočný panel
+const OLD_DAYS = 6;
+const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const isOld = (p) => p.created_at && Date.now() - new Date(p.created_at).getTime() > OLD_DAYS * 86400000;
+const today = { delivered: null, sps: 0, packeta: 0, received: null, loading: false };
+
+async function loadTodayEvents() {
+  if (!auth.getUser?.() || !navigator.onLine || today.loading) return;
+  today.loading = true;
+  try {
+    const since = encodeURIComponent(dayStart().toISOString());
+    const rows = await apiRequest(`/rest/v1/regal_events?select=kind,site,data&at=gte.${since}&kind=in.(receipt,delivery)&limit=2000`);
+    const del = new Set(), rec = new Set();
+    let sps = 0, pk = 0;
+    for (const r of rows || []) {
+      if (r.kind === 'delivery') {
+        const key = `${r.site}:${r.data?.number || r.data?.numbers?.join(',') || Math.random()}`;
+        if (del.has(key)) continue;
+        del.add(key);
+        const n = Array.isArray(r.data?.numbers) ? r.data.numbers.length : 1;
+        if (r.site === 'packeta') pk += n; else sps += n;
+      } else if (r.kind === 'receipt') for (const n of r.data?.numbers || []) rec.add(n);
+    }
+    Object.assign(today, { delivered: sps + pk, sps, packeta: pk, received: rec.size });
+  } catch { /* počítadlá nie sú dôležité – skúsi sa znova o minútu */ }
+  today.loading = false;
+  renderDash();
+}
+
+function renderDash() {
+  const all = store.allParcels();
+  const c = store.counts();
+  const start = dayStart().getTime();
+  const placed = all.filter((p) => p.created_at && new Date(p.created_at).getTime() >= start).length;
+  const old = all.filter(isOld).length;
+  const set = (k, v, sub) => {
+    const el = $(`[data-kpi="${k}"]`);
+    if (!el) return;
+    $('[data-kv]', el).textContent = v;
+    if (sub != null) $('[data-ks]', el).textContent = sub;
+  };
+  set('stock', String(all.length), all.length === 1 ? 'zásielka' : all.length < 5 ? 'zásielky' : 'zásielok');
+  const bar = $('[data-kpi="stock"] [data-kb]');
+  if (bar) bar.innerHTML = [['shelf', 'var(--c-shelf)'], ['table', 'var(--c-table)'], ['front', 'var(--c-front)'], ['allegro', 'var(--c-allegro)']]
+    .filter(([k]) => c[k]).map(([k, col]) => `<span style="flex:${c[k]};background:${col}" title="${esc(LOCATIONS[k].short)}: ${c[k]}"></span>`).join('');
+  set('today', String(placed), 'v Regáli');
+  set('delivered', today.delivered == null ? '–' : String(today.delivered), today.delivered == null ? '' : `SPS ${today.sps} · Packeta ${today.packeta}`);
+  set('old', String(old));
+  const oldEl = $('[data-kpi="old"]');
+  if (oldEl) oldEl.dataset.zero = old ? '0' : '1';
+  const rc = $('[data-rail-count]'); if (rc) rc.textContent = String(all.length);
+  const rt = (k, v) => { const e = $(`[data-rt="${k}"]`); if (e) e.textContent = v; };
+  rt('placed', String(placed));
+  rt('delivered', today.delivered == null ? '–' : String(today.delivered));
+  rt('received', today.received == null ? '–' : String(today.received));
+  const user = auth.getUser?.();
+  const name = user?.email ? user.email.split('@')[0] : 'Neprihlásený';
+  const ini = $('[data-ru-initial]'); if (ini) ini.textContent = (name[0] || '?').toUpperCase();
+  const nm = $('[data-ru-name]'); if (nm) nm.textContent = name;
+  const sy = $('[data-ru-sync]'); if (sy) sy.textContent = $('#sync-pill .txt')?.textContent || '';
 }
 
 function locText(p) {
@@ -328,6 +406,8 @@ function renderNumberingBtn() {
 function renderFilters() {
   const c = store.counts();
   const items = [['all', 'Všetky', c.all], ['table', 'Stôl', c.table], ['front', 'Pred stolom', c.front], ['shelf', 'Police', c.shelf], ['allegro', 'Allegro', c.allegro]];
+  const oldN = store.allParcels().filter(isOld).length;
+  if (oldN || state.filter === 'old') items.push(['old', 'Dlho ležia', oldN]);
   $('#filters').innerHTML = items.map(([k, label, n]) =>
     `<button type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} <b>${n || 0}</b></button>`).join('');
   $$('#filters button').forEach((b) => b.addEventListener('click', () => { state.filter = b.dataset.filter; renderFilters(); renderList(); }));
@@ -335,7 +415,8 @@ function renderFilters() {
 
 function renderList() {
   let list = store.allParcels();
-  if (state.filter !== 'all') list = list.filter((p) => p.location === state.filter);
+  if (state.filter === 'old') list = list.filter(isOld).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  else if (state.filter !== 'all') list = list.filter((p) => p.location === state.filter);
   const q = normalize(state.query);
   if (q && q.length >= 3 && !store.getParcel(q)) list = list.filter((p) => p.tracking_number.includes(q));
   const ul = $('#list');
@@ -616,6 +697,7 @@ function bindPlaceBar() {
 // Pri skenovaní sa po uložení skener sám otvorí na ďalšiu zásielku (sériové pridávanie).
 let addNeedsConfirm = null;
 const LAST_KEY = 'regal.lastPlace.v1';
+const SIZE_KEY = 'regal.lastSize.v1';
 
 function openAdd(prefill = '') {
   const d = $('#add-dialog');
@@ -701,6 +783,10 @@ function quickAdd(number, { fromScan = false } = {}) {
     ? `Už je v evidencii (${locText(existing)}) – ťukni na nové miesto`
     : 'Ťukni na miesto na mape';
   bar.querySelector(`input[name="qb-type"][value="${existing?.package_type || 'box'}"]`).checked = true;
+  let lastSize = 'm';
+  try { lastSize = localStorage.getItem(SIZE_KEY) || 'm'; } catch { /* nevadí */ }
+  const sz = existing?.size || (['s', 'm', 'l'].includes(lastSize) ? lastSize : 'm');
+  bar.querySelector(`input[name="qb-size"][value="${sz}"]`).checked = true;
   const note = $('[data-qb-note]', bar);
   note.value = existing?.note || '';
   note.hidden = !note.value;
@@ -720,6 +806,7 @@ function quickData() {
   return {
     tracking_number: state.quick.number,
     package_type: bar.querySelector('input[name="qb-type"]:checked')?.value || 'box',   // predvolená „Krabica“
+    size: bar.querySelector('input[name="qb-size"]:checked')?.value || 'm',
     note: $('[data-qb-note]', bar).value,
   };
 }
@@ -730,6 +817,7 @@ async function quickSave(loc) {
   const before = q.existing ? { ...q.existing } : null;
   const saved = await store.saveParcel({ ...quickData(), ...loc });
   try { localStorage.setItem(LAST_KEY, JSON.stringify({ location: saved.location, sector: saved.sector, x: saved.x, y: saved.y })); } catch { /* nevadí */ }
+  try { if (saved.size) localStorage.setItem(SIZE_KEY, saved.size); } catch { /* nevadí */ }
   closeQuickBar();
   if (state.series) { state.series.count++; (state.series.saved ||= []).push(saved.tracking_number); }
   state.selected = saved.tracking_number;
@@ -826,6 +914,7 @@ function openEdit(p) {
   f.dataset.n = p.tracking_number;
   f.number.value = p.tracking_number;
   f.package_type.value = p.package_type || 'box';
+  f.size.value = p.size || 'm';
   f.allegro.checked = p.location === 'allegro';
   f.note.value = p.note || '';
   setMsg($('[data-edit-msg]'), '');
@@ -844,7 +933,7 @@ function bindEditForm() {
       setMsg($('[data-edit-msg]'), 'Zásielka s týmto číslom už existuje.', 'error'); return;
     }
     $('#edit-dialog').close();
-    let patch = { package_type: f.package_type.value || 'box', note: f.note.value };
+    let patch = { package_type: f.package_type.value || 'box', size: f.size.value || 'm', note: f.note.value };
     if (f.allegro.checked && old.location !== 'allegro') patch = { ...patch, location: 'allegro', sector: null, x: null, y: null };
     if (!f.allegro.checked && old.location === 'allegro') {
       const loc = await requestPlacement(rec.number, { allowAllegro: false });
@@ -880,6 +969,8 @@ function renderSync(st) {
     no_config: 'Nastaviť pripojenie',
   }[st.state] || '';
   $('.txt', pill).textContent = text;
+  const ruSync = $('[data-ru-sync]'); if (ruSync) ruSync.textContent = text;
+  if (st.state === 'ok' && today.delivered == null && !today.loading) loadTodayEvents();
   $('.txt-short', pill).textContent = {
     ok: st.lastSync ? timeFmt.format(new Date(st.lastSync)) : 'OK', syncing: '…', offline: 'Offline', error: 'Chyba',
     signed_out: 'Prihlásiť', no_config: 'Nastaviť', idle: '',

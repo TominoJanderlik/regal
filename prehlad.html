@@ -13,26 +13,37 @@
   @font-face { font-family: 'Barlow'; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-600-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
   @font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url(fonts/barlow-latin-ext-700-normal.woff2) format('woff2'); unicode-range: U+0100-02AF, U+1E00-1EFF; }
   @font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url(fonts/barlow-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
-  :root { --paper: #E7EBF0; --card: #fff; --ink: #16203A; --ink-2: #4B5670; --ink-3: #7B849A; --line: #C3CBD6; --action: #1F4FD8;
-    --ok: #17845F; --danger: #C62F2F; --warn: #B26A00; --signal: #FFC21A; --sps: #EC832E; --packeta: #BA1B02;
+  :root { color-scheme: dark; --paper: #0B1120; --card: #141C2F; --ink: #EEF1F7; --ink-2: #A3ADC4; --ink-3: #7F8AA6; --line: #232D46; --action: #FFC21A;
+    --ok: #2FA77B; --danger: #FF6B6B; --warn: #F0A23A; --signal: #FFC21A; --sps: #EC832E; --packeta: #BA1B02;
     --f: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: var(--f); color: var(--ink); background: var(--paper); font-size: 16px; }
-  .bar { position: sticky; top: 0; z-index: 2; background: var(--ink); color: #fff; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  .bar { position: sticky; top: 0; z-index: 2; background: #070B16; color: #fff; border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
   .bar h1 { margin: 0 auto 0 0; font-size: 19px; font-weight: 700; letter-spacing: .01em; }
   .bar h1 span { opacity: .7; font-weight: 600; }
   .day { display: flex; align-items: center; gap: 6px; }
-  .day input { font: 600 16px var(--f); padding: 6px 8px; border-radius: 8px; border: 0; }
+  .day input { font: 600 16px var(--f); padding: 6px 8px; border-radius: 8px; border: 0; background: #1E2740; color: var(--ink); }
   .bar button, .bar a { font: 700 15px var(--f); border: 0; border-radius: 9px; padding: 8px 12px; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; text-decoration: none; }
   .bar button:hover, .bar a:hover { background: rgba(255,255,255,.24); }
-  .bar .print { background: var(--signal); color: var(--ink); }
+  .bar .print { background: var(--signal); color: #16203A; }
   main { max-width: 980px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-  .tile { background: var(--card); border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 0 rgba(22,32,58,.06), 0 8px 24px -14px rgba(22,32,58,.35); }
+  .tile { background: var(--card); border-radius: 12px; padding: 12px 14px; border: 1px solid var(--line); }
   .tile .k { font-size: 13px; color: var(--ink-2); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
   .tile .v { font-size: 30px; font-weight: 700; line-height: 1.15; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .tile .s { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
-  section { background: var(--card); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 0 rgba(22,32,58,.06), 0 8px 24px -14px rgba(22,32,58,.35); }
+  section { background: var(--card); border-radius: 16px; padding: 14px 16px; border: 1px solid var(--line); }
+  .cash { max-width: 980px; margin: 16px auto 0; width: calc(100% - 32px); }
+  .cash-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; justify-content: space-between; }
+  .cash-head h2 { margin: 0 0 2px; } .cash-head .s { font-size: 14px; color: var(--ink-2); }
+  .cash-total { font-size: 34px; font-weight: 700; color: var(--signal); text-align: right; line-height: 1; font-variant-numeric: tabular-nums; }
+  .cash-total small { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 4px; }
+  .cash-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0 4px; padding: 10px 12px; border-radius: 12px; background: #1E2740; }
+  .cash-form label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); }
+  .cash-form input { font: 600 15px var(--f); padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: auto; }
+  .cash-form input[name=amount] { width: 110px; }
+  .cash-form .go { font: 700 15px var(--f); border: 0; border-radius: 9px; padding: 8px 14px; background: var(--signal); color: #16203A; cursor: pointer; }
+  .cash-msg { font-size: 14px; color: var(--danger); }
   section h2 { margin: 0 0 10px; font-size: 18px; }
   .empty { color: var(--ink-3); font-size: 15px; }
   .rc { border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; }
@@ -43,16 +54,16 @@
   .rc .t { font-weight: 700; font-variant-numeric: tabular-nums; }
   .rc .c { font-weight: 700; }
   .flag { font-size: 13px; font-weight: 700; border-radius: 6px; padding: 1px 7px; }
-  .flag.miss { background: #FBE3E1; color: var(--danger); } .flag.extra { background: #FFF1D6; color: var(--warn); } .flag.ok { background: #E3F4EC; color: var(--ok); }
+  .flag.miss { background: #3A1515; color: var(--danger); } .flag.extra { background: #3D2A06; color: var(--warn); } .flag.ok { background: #12352A; color: var(--ok); }
   .nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 18px; padding: 0 12px 12px 30px; font-size: 15px; }
-  .nums div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed #E1E6EC; padding: 3px 0; }
+  .nums div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--line); padding: 3px 0; }
   .nums code { font: 600 14px ui-monospace, Consolas, monospace; }
   .nums .p { color: var(--ink-2); white-space: nowrap; } .nums .p.gone { color: var(--ok); } .nums .p.none { color: var(--ink-3); }
   .sub { font-size: 14px; font-weight: 700; color: var(--ink-2); padding: 0 12px 4px 30px; }
   .sub.miss { color: var(--danger); } .sub.extra { color: var(--warn); }
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th { text-align: left; font-size: 13px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; padding: 4px 8px; border-bottom: 2px solid var(--line); }
-  td { padding: 6px 8px; border-bottom: 1px solid #E6EAF0; vertical-align: top; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   td.num, td.cash { font-variant-numeric: tabular-nums; white-space: nowrap; }
   td.cash { text-align: right; font-weight: 700; } th.cash { text-align: right; }
   td code { font: 600 14px ui-monospace, Consolas, monospace; }
@@ -66,7 +77,8 @@
     .bar { position: static; background: #fff; color: #000; border-bottom: 2px solid #000; }
     .bar button, .bar a, .day button { display: none; }
     .day input { border: 0; padding: 0; font-size: 18px; }
-    body { background: #fff; } main { padding: 8px 0; }
+    body { background: #fff; color: #000; } main { padding: 8px 0; }
+    .tile, section { background: #fff; color: #000; } .cash-form { display: none; } .cash-total { color: #000; }
     .tile, section { box-shadow: none; border: 1px solid #999; break-inside: avoid; }
     .rc { break-inside: avoid; } .rc .nums { display: grid !important; }
     details > :not(summary) { display: block; }
@@ -85,6 +97,7 @@
     <button type="button" class="print" data-print>Tlačiť</button>
     <a href="./">Späť do Regálu</a>
   </header>
+  <section class="cash" data-cash aria-label="Hotovosť SPS od posledného výberu"><div class="empty">Načítavam hotovosť…</div></section>
   <main data-main><div class="msg">Načítavam…</div></main>
   <script type="module" src="js/prehlad.js"></script>
 </body>

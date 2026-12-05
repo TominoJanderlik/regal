@@ -1,0 +1,242 @@
+/* Regál – tmavý vzhľad (návrh H). Načítava sa po app.css a prepisuje farby a rozloženie.
+   Iba tmavý režim – svetlý sa nepoužíva. */
+:root, :root[data-theme] {
+  color-scheme: dark;
+  --paper: #0B1120;
+  --paper-2: #1E2740;
+  --card: #141C2F;
+  --card-2: #1A2338;
+  --ink: #EEF1F7;
+  --ink-2: #A3ADC4;
+  --ink-3: #7F8AA6;
+  --line: #232D46;
+  --action: #FFC21A;
+  --action-ink: #16203A;
+  --signal: #FFC21A;
+  --signal-ink: #16203A;
+  --danger: #FF6B6B;
+  --ok: #2FA77B;
+  --warn: #F0A23A;
+  --c-table: #2CC4AE;
+  --c-front: #FF7A3D;
+  --c-shelf: #6F95FF;
+  --c-allegro: #B286FF;
+  --map-bg: #0B1120;
+  --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 18px 40px -24px rgba(0,0,0,.85);
+  --wood: #8A6A48; --wood-edge: #5E4630; --wood-ink: #F2E6D6; --schema-bg: #0F1729; --front-bg: #18213A;
+  --wall: #1A2440; --sec: #1E2D5C; --sec-ink: #B7CCFF; --sec-empty: #121A2D;
+  --rail-w: 252px;
+}
+body { background: var(--paper); }
+
+/* ---------------------------------------------------------------- hlavička */
+.top { background: var(--paper); color: var(--ink); border-bottom: 1px solid var(--line); }
+.brand, .brand svg { color: var(--ink); }
+.top .icon-btn { color: var(--ink); }
+.top .icon-btn:hover { background: var(--paper-2); }
+.search { background: var(--card); color: var(--ink); border: 1.5px solid var(--line); border-radius: 16px; }
+.search:focus-within { border-color: var(--signal); box-shadow: 0 0 0 4px rgba(255,194,26,.15); }
+.top .search .icon-btn { color: var(--ink); }
+.sync-pill { border-color: var(--line); color: var(--ink-2); background: var(--card); }
+.scanner-import-btn { color: var(--ink); border-color: var(--line); }
+.install-bar { background: var(--card); color: var(--ink); }
+.install-bar .icon-btn { color: var(--ink); }
+.btn { background: var(--card); border-color: var(--line); color: var(--ink); border-radius: 12px; }
+.btn.primary, .top .btn.primary { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
+.btn.on-dark { color: var(--ink); border-color: var(--line); }
+.link { color: var(--signal); }
+.banner { border-bottom: 1px solid rgba(0,0,0,.2); }
+
+/* ---------------------------------------------------------------- bočný panel (iba počítač) */
+.rail { display: none; }
+.rail-group { margin: 10px 12px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; color: var(--ink-3); }
+.rail-item {
+  position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 44px; padding: 0 10px 0 8px;
+  border: 0; border-radius: 14px; background: transparent; color: var(--ink); text-decoration: none; font: 500 15px var(--f-body); text-align: left;
+}
+.rail-item:hover { background: var(--card-2); }
+.rail-item .ri-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--paper-2); color: var(--ink-2); flex: none; }
+.rail-item .ri-ico svg { width: 18px; height: 18px; }
+.rail-item .ri-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail-item .ri-count { min-width: 26px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--paper-2); color: var(--ink-2); font: 700 12px var(--f-body); display: grid; place-items: center; }
+.rail-item .ri-ext { width: 14px; height: 14px; color: var(--ink-3); }
+.rail-item[aria-current="page"] { background: var(--paper-2); font-weight: 700; }
+.rail-item[aria-current="page"]::before { content: ''; position: absolute; left: -14px; top: 10px; bottom: 10px; width: 4px; border-radius: 0 4px 4px 0; background: var(--signal); }
+.rail-item[aria-current="page"] .ri-ico { background: var(--signal); color: var(--signal-ink); }
+.rail-item[aria-current="page"] .ri-count { background: var(--signal); color: var(--signal-ink); }
+.rail-spacer { flex: 1; }
+.rail-today {
+  position: relative; overflow: hidden; margin-top: 10px; padding: 14px; border-radius: 18px;
+  background: linear-gradient(140deg, #24304F, #16203A); color: #fff; display: grid; gap: 8px;
+}
+.rail-today > span { font-size: 10.5px; font-weight: 700; letter-spacing: .14em; opacity: .75; }
+.rail-today .rt-nums { display: flex; gap: 18px; }
+.rail-today .rt-nums b { display: block; font: 700 26px/1 var(--f-sign); }
+.rail-today .rt-nums small { font-size: 12px; opacity: .8; }
+.rail-user { display: flex; align-items: center; gap: 10px; padding: 12px 4px 0; min-width: 0; }
+.rail-user .avatar { width: 36px; height: 36px; border-radius: 18px; background: var(--signal); color: var(--signal-ink); font-weight: 700; display: grid; place-items: center; flex: none; }
+.rail-user .ru-text { min-width: 0; display: grid; }
+.rail-user .ru-text b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-user .ru-text small { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- počítadlá dňa */
+.kpis { display: none; }
+.kpi {
+  position: relative; display: grid; gap: 6px; padding: 14px 16px; border-radius: 20px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); text-align: left; color: var(--ink);
+}
+button.kpi { cursor: pointer; }
+button.kpi:hover { border-color: var(--ink-3); }
+.kpi-head { display: flex; align-items: center; gap: 8px; }
+.kpi-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; }
+.kpi-ico svg { width: 17px; height: 17px; }
+.kpi-label { font-size: 11px; font-weight: 700; letter-spacing: .1em; color: var(--ink-2); }
+.kpi-val { display: flex; align-items: baseline; gap: 8px; }
+.kpi-val b { font: 700 34px/1 var(--f-sign); }
+.kpi-val small { font-size: 13px; color: var(--ink-2); }
+.kpi-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--paper-2); }
+.kpi-bar span { display: block; }
+.kpi[data-kpi="stock"] .kpi-ico { background: #1E2D5C; color: #8FB0FF; }
+.kpi[data-kpi="today"] .kpi-ico { background: #1D2A47; color: #B7CCFF; }
+.kpi[data-kpi="delivered"] .kpi-ico { background: #12352A; color: #5FD3A4; }
+.kpi[data-kpi="old"] .kpi-ico { background: #3A1E10; color: #FF9E6E; }
+.kpi[data-kpi="old"][data-zero="0"] .kpi-val b { color: #FF9E6E; }
+
+/* ---------------------------------------------------------------- panely */
+.map-panel { background: var(--card); }
+.map-tools { background: var(--card); border-bottom: 1px solid var(--line); }
+.side { background: var(--card); border-left: 1px solid var(--line); }
+.side-head { border-bottom: 1px solid var(--line); }
+.filters button { background: var(--paper-2); border-color: transparent; color: var(--ink); border-radius: 999px; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.plist li + li { border-top-color: var(--line); }
+.prow:hover { background: var(--card-2); }
+.chip { background: var(--paper-2); color: var(--ink); }
+.action-bar { background: #070B16; border: 1px solid var(--line); }
+.quick .segmented input:checked + span { background: var(--signal); color: var(--signal-ink); }
+.qb-size { order: 0; }
+
+/* výsledok hľadania – veľká dlaždica s miestom */
+.result { background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 24px 50px -24px rgba(0,0,0,.9); }
+.res-number { font-size: clamp(1.4rem, 3.6vw, 1.8rem); }
+.res-place {
+  border: 0; border-radius: 18px; padding: 14px 16px;
+  background: linear-gradient(135deg, #FFC21A, #FFB000); color: #16203A;
+  box-shadow: 0 14px 28px -16px rgba(255,194,26,.65);
+}
+.res-place.allegro { background: linear-gradient(135deg, #C9A9FF, #9C6BFF); }
+.res-place.slot-table .big, .res-place.slot-front .big { color: #16203A; }
+.res-state { border-top-color: var(--line); }
+.si-write { background: #2A2412; color: var(--ink); }
+.si-group { background: var(--paper-2); }
+.label-msg { background: var(--paper-2); }
+.label-msg.ok { background: #12352A; color: #8FE3C2; }
+.label-msg.error { background: #3A1515; color: #FFB4B4; }
+.label-msg.warn { background: #3D2A06; color: #FFD58A; }
+.sheet, .scanner { background: var(--card); color: var(--ink); }
+input, select, textarea { background: var(--paper-2); color: var(--ink); border-color: var(--line); }
+.bottom-nav { background: var(--card); border-top-color: var(--line); }
+.bottom-nav .nav-primary { background: var(--signal); color: var(--signal-ink); }
+.bottom-nav .nav-primary svg { color: var(--signal-ink); }
+
+/* ---------------------------------------------------------------- mapa: kreslená scéna */
+.map-stage.zones-only { background: var(--schema-bg); border-radius: 18px; box-shadow: 0 0 0 1px var(--line); }
+.zones-only .sch-grid, .zones-only .sch-block { display: none; }
+.zones-only .sch-floor { fill: var(--schema-bg); }
+.sc-wall { fill: var(--wall); }
+.sc-wall-label { font: 700 11px var(--f-body); letter-spacing: .12em; fill: var(--ink-3); }
+.sc-plank { fill: var(--wood); }
+.sc-bracket { fill: #4A5578; }
+.sc-sector { fill: var(--sec-empty); stroke: transparent; stroke-width: 2.5; }
+.sc-sector.has { fill: var(--sec); }
+.sc-sector.is-found { stroke: var(--signal); stroke-width: 3.5; }
+.sc-sector-label { font: 700 12px var(--f-sign); fill: var(--sec-ink); letter-spacing: .02em; pointer-events: none; }
+.sc-more { font: 700 11px var(--f-body); fill: var(--ink-2); pointer-events: none; }
+.sc-box { fill: #D2A86E; stroke: #8A6A40; stroke-width: 1; }
+.sc-tape { fill: #E9D3A8; opacity: .9; }
+.sc-bag { fill: #C9D2E3; stroke: #8E99B0; stroke-width: 1; }
+.sc-wood { fill: #8A6A48; }
+.sc-wood-grain { fill: #7E603F; }
+.sc-table { stroke: var(--wood-edge); stroke-width: 3; }
+.sc-table.is-found, .sc-front.is-found { stroke: var(--signal); stroke-width: 4; }
+.sc-tile { fill: #18213A; }
+.sc-tile-line { fill: none; stroke: #25304B; stroke-width: 1; }
+.sc-front { stroke: #33405F; stroke-width: 2; stroke-dasharray: 8 6; }
+.sc-area-label { font: 700 12px var(--f-body); letter-spacing: .12em; fill: #F2E6D6; pointer-events: none; }
+.sc-area-label.front { fill: var(--ink-3); font-size: 10.5px; }
+.sc-area-label.allegro { fill: #C4A3FF; font-size: 11px; }
+.sc-ab-front { fill: #C9A06A; stroke: #8A6A40; stroke-width: 2; }
+.sc-ab-flap { fill: #DDB680; stroke: #8A6A40; stroke-width: 2; }
+.sc-ab-edge { fill: none; stroke: #8A6A40; stroke-width: 2; }
+.sc-ab-text { font: 700 11px var(--f-body); fill: #fff; }
+
+/* body na mape */
+.marker-dot { border-color: #0B1120; }
+.marker.loc-shelf .marker-dot { min-width: 26px; height: 22px; padding: 0 6px; border-radius: 11px; border-width: 1.5px; background: rgba(11, 17, 32, .88); color: var(--sec-ink); font-size: 12px; translate: -50% -85%; box-shadow: none; }
+.marker.loc-allegro .marker-dot { background: var(--c-allegro); color: #16203A; translate: -50% 10%; }
+.marker.found .marker-dot { background: var(--signal); color: var(--signal-ink); border-color: #0B1120; }
+.marker.selected .marker-dot { outline-color: var(--signal); }
+.marker-ring { background: repeating-conic-gradient(var(--signal) 0 22.5deg, #0B1120 22.5deg 45deg) border-box; }
+
+/* balík na stole / pred stolom: krabica alebo sáčok, veľkosť podľa výberu */
+.marker.parcel .marker-dot {
+  --w: 40px; --h: 30px;
+  width: var(--w); min-width: 0; height: var(--h); padding: 0; border-radius: 5px; border: 2px solid #8A6A40;
+  background: linear-gradient(90deg, transparent 43%, #E9D3A8 43% 57%, transparent 57%), #D2A86E;
+  rotate: var(--rot, 0deg); box-shadow: 0 3px 0 rgba(0,0,0,.25), 0 10px 14px -8px rgba(0,0,0,.6);
+}
+.marker.parcel.size-s .marker-dot { --w: 30px; --h: 23px; }
+.marker.parcel.size-l .marker-dot { --w: 54px; --h: 40px; }
+.marker.parcel.bag .marker-dot { border-style: solid; border-color: #8E99B0; border-radius: 9px; background: linear-gradient(transparent 44%, rgba(0,0,0,.1) 44% 56%, transparent 56%), #C9D2E3; }
+.marker.parcel .marker-text {
+  display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px;
+  background: #111; color: #fff; font: 700 12px/1 var(--f-sign); rotate: calc(var(--rot, 0deg) * -1);
+}
+.marker.parcel.size-s .marker-text { min-width: 19px; height: 19px; font-size: 11px; }
+.marker.parcel:not(.has-slot) .marker-text { font-size: 10px; padding: 0 4px; }
+.marker.parcel.loc-front .marker-text { background: #1F4FD8; }
+.marker.parcel.found .marker-dot { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal), 0 10px 18px -6px rgba(255,194,26,.7); background-color: #D2A86E; }
+.marker.parcel.bag.found .marker-dot { background-color: #C9D2E3; }
+.marker.parcel.selected .marker-dot { outline: 3px solid var(--signal); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- počítač: bočný panel + počítadlá */
+@media (min-width: 900px) {
+  body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+  body > .banner { grid-row: 1; }
+  body > .top { grid-row: 2; position: static; }
+  body > .kpis { grid-row: 3; }
+  body > .layout { grid-row: 4; height: auto; min-height: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px 16px 0; }
+  .layout { gap: 14px; padding: 14px 16px 16px; grid-template-columns: minmax(0, 1fr) 380px; }
+  .map-panel { border-radius: 24px; border: 1px solid var(--line); overflow: hidden; box-shadow: var(--shadow); }
+  .side { border-radius: 24px; border: 1px solid var(--line); overflow: hidden; box-shadow: var(--shadow); }
+}
+@media (min-width: 1100px) {
+  body { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+  body > * { grid-column: 2; }
+  .rail {
+    grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto;
+    margin: 14px 0 14px 14px; padding: 20px 14px 14px; border-radius: 26px;
+    background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
+  }
+  .rail-brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 10px; }
+  .rail-brand svg { width: 40px; height: 40px; }
+  .rail-brand b { display: block; font: 700 25px/1 var(--f-sign); }
+  .rail-brand small { font-size: 12px; color: var(--ink-2); }
+  .top .brand { display: none; }
+  .top { grid-template-columns: minmax(0, 1fr) auto; border-bottom: 0; padding-top: 14px; }
+  .search { max-width: none; }
+}
+@media (max-width: 899px) {
+  .top { border-bottom: 1px solid var(--line); }
+  .map-panel { border-bottom: 1px solid var(--line); }
+}
+
+/* čísla fixkou v zozname a tlačidlo výdaja */
+.tag.slot-table { color: #EEF1F7; }
+.tag.slot-front { color: #8FB0FF; }
+.release-btn { background: var(--ok) !important; border-color: var(--ok) !important; color: #fff !important; }
+@media (max-width: 899px) {
+  /* mobil: v malých dlaždiciach políc stačia nakreslené balíky – počet by prekrýval názov sektora (ťuknutie funguje ďalej) */
+  .map-stage.zones-only .marker.loc-shelf:not(.found) .marker-dot { background: transparent; color: transparent; border-color: transparent; }
+}

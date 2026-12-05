@@ -8,7 +8,7 @@ import { getUser, getSession } from './auth.js';
 import { getConfig, SYNC_INTERVAL_MS, FULL_RECONCILE_MS } from './config.js';
 import { defaultZones } from './geometry.js';
 
-const COLS = 'id,tracking_number,location,x,y,sector,package_type,is_allegro,note,workspace_id,client_updated_at,server_updated_at,created_at,slot';
+const COLS = 'id,tracking_number,location,x,y,sector,package_type,is_allegro,note,workspace_id,client_updated_at,server_updated_at,created_at,slot,size';
 const WS_COLS = 'id,name,photo_path,photo_hash,photo_width,photo_height,zones,client_updated_at,server_updated_at';
 const OVERLAP_MS = 60_000;
 const RELEASED_KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -126,6 +126,7 @@ function cleanRow(p) {
     note: (p.note || '').trim().slice(0, 500) || null,
     workspace_id: workspace?.id || null,
     slot: isFloor(p.location) && Number.isInteger(p.slot) && p.slot > 0 ? p.slot : null,
+    size: ['s', 'm', 'l'].includes(p.size) ? p.size : null,
   };
 }
 
