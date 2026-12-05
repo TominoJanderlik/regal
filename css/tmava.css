@@ -318,3 +318,14 @@ body[data-view="prijem"] .kpis, body[data-view="prijem"] .layout, body[data-view
 .nv p { margin: 0 0 6px; color: var(--ink-2); line-height: 1.5; }
 .nv p b { color: var(--ink); }
 .nv-lead { margin: 0; color: var(--ink-2); font-size: 1.02rem; }
+
+/* Zásielky na počítači: iba zoznam cez celú šírku (bez mapy) */
+@media (min-width: 900px) {
+  body[data-view="list"] .kpis, body[data-view="list"] .map-panel { display: none !important; }
+  body[data-view="list"] > .layout { grid-row: 3 / 5; grid-template-columns: minmax(0, 1fr); }
+  body[data-view="list"] .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; align-content: start; padding: 4px 16px 24px; }
+  body[data-view="list"] .plist li + li { border-top: 0; }
+  body[data-view="list"] .plist li.empty { grid-column: 1 / -1; }
+  body[data-view="list"] .prow { background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; height: 100%; }
+  body[data-view="list"] .prow:hover { border-color: var(--signal); }
+}

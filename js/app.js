@@ -227,7 +227,7 @@ function renderAll() {
 // ---------------------------------------------------------------- zobrazenia: mapa / zásielky / denný prehľad
 function showView(v) {
   const pre = v === 'prehlad', page = v === 'prijem' || v === 'navod';
-  document.body.dataset.view = pre || page ? v : 'map';
+  document.body.dataset.view = pre || page || v === 'list' ? v : 'map';
   $('.view-prehlad').hidden = !pre;
   $('.view-page').hidden = !page;
   if (pre) {
@@ -531,7 +531,7 @@ function renderList() {
     </button></li>`).join('');
   $$('.prow', ul).forEach((b) => b.addEventListener('click', () => {
     const p = store.getParcel(b.dataset.n);
-    if (p) { showFound(p); if (matchMedia('(max-width: 899px)').matches) $('.map-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    if (p) { if (document.body.dataset.view === 'list') showView('map'); showFound(p); if (matchMedia('(max-width: 899px)').matches) $('.map-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }));
 }
 
@@ -561,6 +561,7 @@ async function runSearch(raw, opts = {}) {
 }
 
 function showFound(p, { verify = true, verifyState = null, focus = true } = {}) {
+  if (document.body.dataset.view === 'list' && focus) showView('map');
   state.found = p;
   state.selected = p.tracking_number;
   state.missing = null;

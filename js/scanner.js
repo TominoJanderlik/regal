@@ -1,10 +1,12 @@
 // Skenovanie čiarových a QR kódov fotoaparátom.
 // 1) natívny BarcodeDetector (Chrome/Edge na Androide, macOS),
 // 2) inak otvorená knižnica ZXing (vendor/, funguje aj v Safari na iPhone).
-// Prijme sa iba text rozpoznaný ako číslo zásielky a prečítaný zhodne v 2 snímkach.
+// Prijme sa iba text rozpoznaný ako číslo zásielky a prečítaný zhodne v 2 snímkach
+// (aj keď je na štítku viac kódov – každé číslo sa počíta zvlášť).
 import { recognize } from './tracking.js';
 
-const NATIVE_FORMATS = ['code_128', 'code_39', 'code_93', 'ean_13', 'itf', 'qr_code', 'data_matrix', 'pdf417', 'aztec', 'codabar'];
+// iba formáty, v ktorých chodia čísla zásielok – menej formátov = rýchlejšie čítanie
+const NATIVE_FORMATS = ['code_128', 'code_39', 'code_93', 'ean_13', 'itf', 'qr_code', 'data_matrix'];
 let nativeDetector = null;
 /** Návratová hodnota skenera, keď používateľ zvolí ručné zadanie čísla. */
 export const MANUAL = Symbol('manual');
@@ -43,7 +45,7 @@ async function getDecoder() {
   if (!zxing) {
     const hints = new Map();
     const F = Z.BarcodeFormat;
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.ITF, F.QR_CODE, F.DATA_MATRIX, F.PDF_417]);
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.ITF, F.QR_CODE, F.DATA_MATRIX]);
     hints.set(Z.DecodeHintType.TRY_HARDER, true);
     zxing = new Z.MultiFormatReader();
     zxing.setHints(hints);
@@ -140,7 +142,7 @@ export class Scanner {
   setMsg(text, kind = '') { this.msg.textContent = text; this.msg.dataset.kind = kind; }
 
   async start() {
-    this.last = null;
+    this.seen = new Map();
     try {
       this.decode = await getDecoder();
     } catch (e) { this.setMsg(e.message, 'error'); return; }
@@ -164,6 +166,10 @@ export class Scanner {
     const track = this.stream.getVideoTracks()[0];
     const caps = track.getCapabilities?.() || {};
     this.torchBtn.hidden = !caps.torch;
+    // priebežné ostrenie (niektoré telefóny inak zaostria až po chvíli)
+    if (caps.focusMode?.includes('continuous')) { try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch { /* nevadí */ } }
+    this.native = (await engineInfo()).engine === 'native';
+    this.frame = 0;
     this.setMsg('Namier na čiarový kód alebo QR kód na štítku.');
     this.loop();
   }
@@ -175,43 +181,58 @@ export class Scanner {
       // čítame iba stred obrazu (rámik) – rýchlejšie a menej omylov
       const cw = Math.round(v.videoWidth * 0.86), ch = Math.round(v.videoHeight * 0.56);
       const sx = (v.videoWidth - cw) / 2, sy = (v.videoHeight - ch) / 2;
-      const scale = Math.min(1, 1280 / cw);
-      this.canvas.width = Math.round(cw * scale); this.canvas.height = Math.round(ch * scale);
+      // natívny čítač zvládne plné rozlíšenie (malé kódy ostanú ostré), ZXing zmenšíme kvôli rýchlosti
+      const scale = Math.min(1, (this.native ? 1920 : 1280) / cw);
+      const w = Math.round(cw * scale), h = Math.round(ch * scale);
+      // ZXing číta čiarové kódy len vodorovne → každý druhý snímok otočíme o 90° (balík držaný na výšku)
+      const rotate = !this.native && (this.frame++ % 2 === 1);
+      this.canvas.width = rotate ? h : w; this.canvas.height = rotate ? w : h;
       const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(v, sx, sy, cw, ch, 0, 0, this.canvas.width, this.canvas.height);
+      if (rotate) { ctx.save(); ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
+      ctx.drawImage(v, sx, sy, cw, ch, 0, 0, w, h);
+      if (rotate) ctx.restore();
       try {
         const results = await this.decode(this.canvas);
-        for (const r of results) if (this.consider(r.text)) return;
+        if (this.considerAll(results.map((r) => r.text))) return;
       } catch { /* chybný snímok – pokračujeme */ }
     }
-    this.raf = setTimeout(() => this.loop(), 120);
+    this.raf = setTimeout(() => this.loop(), this.native ? 50 : 90);
   }
 
-  consider(text) {
-    const rec = recognize(text, { strict: true });
+  /** Všetky kódy z jedného snímku. Číslo sa prijme, keď ho prečítajú 2 snímky do 2 s. */
+  considerAll(texts) {
     const now = performance.now();
+    this.seen ||= new Map();
+    for (const [n, t] of this.seen) if (now - t.at > 2000) this.seen.delete(n);
+    const nums = new Set();
+    for (const text of texts) { const n = this.consider(text, now); if (n) nums.add(n); }
+    for (const n of nums) {
+      const prev = this.seen.get(n);
+      if (prev) { navigator.vibrate?.(60); this.finish(n); return true; }
+      this.seen.set(n, { at: now });
+      this.setMsg(`Čítam ${n}…`, 'ok');
+    }
+    return false;
+  }
+
+  /** Vráti číslo zásielky z textu kódu, alebo null (iný kód, už uložená). */
+  consider(text, now = performance.now()) {
+    const rec = recognize(text, { strict: true });
     if (!rec.ok) {
       if (!this.lastReject || now - this.lastReject > 1500) {
         this.setMsg(`Ignorujem kód „${String(text).slice(0, 40)}“ – ${rec.reason.toLowerCase()}.`, 'warn');
         this.lastReject = now;
       }
-      return false;
+      return null;
     }
     if (this.ignore?.has(rec.number)) {
       if (!this.lastIgnore || now - this.lastIgnore > 1500) {
         this.setMsg(`${rec.number} je už uložená – namier na ďalšiu zásielku.`, 'ok');
         this.lastIgnore = now;
       }
-      return false;
+      return null;
     }
-    if (this.last && this.last.number === rec.number && now - this.last.at < 1500) {
-      navigator.vibrate?.(60);
-      this.finish(rec.number);
-      return true;
-    }
-    this.last = { number: rec.number, at: now };
-    this.setMsg(`Čítam ${rec.number}…`, 'ok');
-    return false;
+    return rec.number;
   }
 
   async fromFile() {
